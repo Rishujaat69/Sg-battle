@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SG Battle</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d18">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!--
+=====================================================================
+ SETUP (5 minutes)
+ 1. Firebase console -> create project -> add a Web app -> paste config below.
+ 2. Authentication -> Sign-in method -> enable Email/Password.
+ 3. Firestore Database -> create database -> paste the RULES from the bottom
+    of this file (Rules tab).
+ 4. Sign up in the app once, then in Firestore open users/{your uid} and
+    add a boolean field  isAdmin = true.  An "Admin" tab appears:
+    create, edit and delete matches, and approve/reject deposit requests.
+ 5. Set UPI_ID below to the UPI ID players should pay.
+=====================================================================
+-->
+
+<style>
+:root{
+  --bg:#0f0d18; --panel:#181526; --panel2:#221e36; --line:#352f52;
+  --ink:#f3f1fa; --mute:#9b95b3; --flame:#9d6bff; --flame-d:#7842e6;
+  --khaki:#5eead4; --ok:#86efac; --bad:#fb7185;
+  --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  background-image:radial-gradient(circle at 100% 0,rgba(255,122,26,.12),transparent 45%)}
+h1,h2,h3,.cond{font-family:'Barlow Condensed','Arial Narrow',Impact,sans-serif;letter-spacing:.02em}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+input,select{font:inherit;color:var(--ink)}
+:focus-visible{outline:2px solid var(--khaki);outline-offset:2px}
+[hidden]{display:none!important}
+
+#app{max-width:480px;margin:0 auto;min-height:100%;position:relative}
+
+/* ---------- Auth ---------- */
+.auth{padding:calc(var(--safe-t) + 48px) 22px 40px}
+.auth h1{font-size:54px;line-height:.92;font-weight:700;text-transform:uppercase}
+.auth h1 span{color:var(--flame)}
+.auth p.sub{color:var(--mute);margin:12px 0 28px;max-width:30ch}
+.seg{display:flex;border:1px solid var(--line);margin-bottom:18px}
+.seg button{flex:1;padding:11px;font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:600;color:var(--mute)}
+.seg button.on{background:var(--flame);color:var(--btn-ink,#ffffff)}
+label.f{display:block;margin-bottom:14px}
+label.f b{display:block;font-weight:500;font-size:13px;color:var(--mute);margin-bottom:5px}
+.in{width:100%;background:var(--panel);border:1px solid var(--line);padding:13px 14px;border-radius:0}
+.in:focus{border-color:var(--flame);outline:0}
+.btn{display:block;width:100%;padding:14px;background:var(--flame);color:var(--btn-ink,#ffffff);font-family:'Barlow Condensed',sans-serif;
+  font-size:20px;font-weight:700;letter-spacing:.04em;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
+.btn:active{background:var(--flame-d)}
+.btn:disabled{opacity:.5}
+.btn.ghost{background:var(--panel2);color:var(--ink)}
+.err{color:var(--bad);font-size:14px;min-height:20px;margin:4px 0 10px}
+
+/* ---------- Header / nav ---------- */
+header.top{position:sticky;top:0;z-index:20;background:var(--top-bg,rgba(15,13,24,.92));backdrop-filter:blur(8px);
+  padding:calc(var(--safe-t) + 12px) 16px 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+header.top h2{font-size:24px;font-weight:700;text-transform:uppercase}
+header.top h2 span{color:var(--flame)}
+.top-actions{display:flex;align-items:center;gap:8px}
+.wallet-chip{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--flame);padding:6px 12px 6px 8px}
+.coin{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe3a0,#e5a52b 60%,#a8741a);display:inline-block;flex:none}
+.wallet-chip b{font-family:'Barlow Condensed',sans-serif;font-size:20px}
+.out-chip{padding:7px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font-family:'Barlow Condensed',sans-serif;font-size:15px;font-weight:600}
+.out-chip:hover{color:var(--bad);border-color:var(--bad)}
+main{padding:14px 16px calc(84px + var(--safe-b))}
+nav.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;z-index:20;
+  display:flex;background:var(--panel);border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
+nav.tabs button{flex:1;padding:12px 4px 10px;color:var(--mute);font-family:'Barlow Condensed',sans-serif;font-size:16px;font-weight:600;border-top:3px solid transparent}
+nav.tabs button.on{color:var(--flame);border-top-color:var(--flame)}
+
+/* ---------- Matches ---------- */
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px}
+.chip{flex:none;padding:7px 14px;border:1px solid var(--line);color:var(--mute);font-family:'Barlow Condensed',sans-serif;font-size:16px;font-weight:600}
+.chip.on{background:var(--khaki);color:#211a05;border-color:var(--khaki)}
+.chip.type-chip.on{background:var(--flame);color:var(--btn-ink,#ffffff);border-color:var(--flame)}
+.card{background:var(--panel);border:1px solid var(--line);margin-bottom:14px;position:relative;
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
+.card .hd{display:flex;justify-content:space-between;align-items:flex-start;padding:14px 16px 0}
+.card h3{font-size:22px;font-weight:700;line-height:1.1}
+.when{color:var(--mute);font-size:13px;margin-top:3px}
+.badges{display:flex;gap:6px;align-items:center;margin-right:14px;flex-wrap:wrap;justify-content:flex-end}
+.mode{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:15px;padding:2px 10px;background:var(--panel2);border:1px solid var(--khaki);color:var(--khaki)}
+.gmode{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;padding:2px 9px;background:rgba(211,189,126,.12);border:1px dashed var(--khaki);color:var(--ink)}
+.mtype{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;padding:2px 9px;background:rgba(255,122,26,.14);border:1px solid var(--flame);color:var(--flame)}
+.mtype.surv{background:rgba(143,207,90,.12);border-color:var(--ok);color:var(--ok)}
+.prizes{display:flex;align-items:flex-end;padding:10px 16px 0}
+.prizes>div+div{margin-left:16px;padding-left:16px;border-left:1px dashed var(--line)}
+.prize small,.kill small{color:var(--mute);font-size:12px}
+.kill .big{font-family:'Barlow Condensed',sans-serif;font-size:34px;font-weight:700;line-height:1;color:var(--khaki);padding-bottom:3px}
+.kill .big span{font-size:16px;font-weight:600;color:var(--mute);margin-left:4px}
+.prize .big{font-family:'Barlow Condensed',sans-serif;font-size:46px;font-weight:700;line-height:1;color:var(--flame);display:flex;align-items:center;gap:8px}
+.prize .big .coin{width:30px;height:30px}
+.meta{display:flex;gap:0;margin:12px 16px 0;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line)}
+.meta div{flex:1;padding:9px 0}
+.meta div+div{padding-left:14px;border-left:1px dashed var(--line)}
+.meta small{display:block;color:var(--mute);font-size:12px}
+.meta b{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:600}
+.bar{height:6px;background:var(--panel2);margin:12px 16px 0}
+.bar i{display:block;height:100%;background:var(--flame)}
+.card .ft{padding:12px 16px 16px}
+.room{background:var(--bg);border:1px dashed var(--khaki);padding:10px 12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.room small{color:var(--mute);font-size:12px;display:block}
+.room code{font-family:'Barlow Condensed',sans-serif;font-size:21px;font-weight:600;color:var(--khaki);user-select:all;word-break:break-all}
+.room.locked{display:block;color:var(--mute);font-size:14px}
+.tag{display:inline-block;font-family:'Barlow Condensed',sans-serif;font-size:16px;font-weight:600;padding:3px 10px}
+.tag.ok{color:var(--ok);border:1px solid var(--ok)}
+.tag.bad{color:var(--bad);border:1px solid var(--bad)}
+.empty{text-align:center;color:var(--mute);padding:48px 20px}
+.empty b{display:block;font-family:'Barlow Condensed',sans-serif;font-size:24px;color:var(--ink);margin-bottom:4px}
+
+/* ---------- Lists & Account ---------- */
+.row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.row small{color:var(--mute);display:block;font-size:13px}
+.amt{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:700}
+.amt.plus{color:var(--ok)} .amt.minus{color:var(--bad)}
+.h-title{font-size:26px;font-weight:700;margin:4px 0 8px}
+.balance{background:var(--panel);border:1px solid var(--line);padding:18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+.balance .n{font-family:'Barlow Condensed',sans-serif;font-size:52px;font-weight:700;line-height:1;color:var(--flame)}
+.acct-box{background:var(--panel);border:1px solid var(--line);padding:16px;margin-top:24px}
+.acct-box .acct-hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.acct-box b{font-family:'Barlow Condensed',sans-serif;font-size:21px;display:block}
+.acct-box small{color:var(--mute);font-size:13px;display:block}
+
+/* ---------- Modal ---------- */
+.modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:480px;max-height:92%;overflow-y:auto;background:var(--panel);border-top:3px solid var(--flame);
+  padding:18px 18px calc(22px + var(--safe-b));animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.sheet .x{float:right;font-size:28px;line-height:1;color:var(--mute);padding:0 4px}
+.sheet h3{font-size:28px;font-weight:700;margin-bottom:10px}
+.pay{background:var(--bg);border:1px dashed var(--khaki);padding:12px;margin-bottom:14px;font-size:14px}
+.pay code{font-family:'Barlow Condensed',sans-serif;font-size:22px;color:var(--khaki);user-select:all}
+.quick{display:flex;gap:8px;margin:8px 0 14px}
+.quick button{flex:1;padding:8px 0;border:1px solid var(--line);font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:600}
+.quick button.on{border-color:var(--flame);color:var(--flame)}
+
+/* ---------- Admin: match manager ---------- */
+.sec-hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:20px 0 4px}
+.sec-hd h3{font-size:20px}
+.btn.sm{width:auto;padding:8px 16px;font-size:17px}
+.tag.k{color:var(--khaki);border:1px solid var(--khaki)}
+.tag.m{color:var(--mute);border:1px solid var(--line)}
+.arow{padding:12px 0;border-bottom:1px solid var(--line)}
+.arow .t{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.arow .t b{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:700;line-height:1.15}
+.arow small{color:var(--mute);display:block;font-size:13px;margin-top:2px}
+.arow .acts{display:flex;gap:6px;margin-top:8px}
+.arow .acts button{font-size:15px;padding:4px 14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.in{color-scheme:dark}
+select.in{appearance:none;-webkit-appearance:none;padding-right:34px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.hint{color:var(--mute);font-size:12px;margin-top:4px;display:block}
+.fs{border:0;border-top:1px dashed var(--line);padding-top:12px;margin-top:4px}
+.fs legend{font-family:'Barlow Condensed',sans-serif;font-size:17px;font-weight:600;color:var(--khaki);padding-right:8px}
+.chk{display:flex;gap:10px;align-items:flex-start;background:var(--bg);border:1px dashed var(--line);padding:12px;margin:12px 0;font-size:14px}
+.chk input{width:18px;height:18px;accent-color:var(--flame);flex:none;margin-top:1px}
+.btn.danger{background:var(--bad);color:#1a0500}
+
+#toast{position:fixed;left:50%;bottom:calc(86px + var(--safe-b));transform:translateX(-50%);z-index:60;background:var(--ink);color:#1a1a12;
+  padding:10px 18px;font-weight:600;max-width:88%;text-align:center}
+.spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--flame);border-radius:50%;animation:r .8s linear infinite;margin:40px auto}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sheet,.spin{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="loading"><div class="spin"></div></div>
+
+  <!-- AUTH -->
+  <section class="auth" id="auth" hidden>
+    <h1>SG<br><span>Battle</span></h1>
+    <p class="sub">Join custom rooms, win coins, and cash out your booyah.</p>
+    <div class="seg" role="tablist">
+      <button class="on" data-mode="login" role="tab">Log in</button>
+      <button class="mode-btn" data-mode="signup" role="tab">Sign up</button>
+    </div>
+    <div id="signupOnly" hidden>
+      <label class="f"><b>Your name</b><input class="in" id="aName" autocomplete="name"></label>
+      <label class="f"><b>Free Fire in-game name</b><input class="in" id="aIgn"></label>
+    </div>
+    <label class="f"><b>Email</b><input class="in" id="aEmail" type="email" autocomplete="email" inputmode="email"></label>
+    <label class="f"><b>Password (6+ characters)</b><input class="in" id="aPass" type="password" autocomplete="current-password"></label>
+    <div class="err" id="aErr" role="alert"></div>
+    <button class="btn" id="aGo">Log in</button>
+  </section>
+
+  <!-- MAIN -->
+  <section id="main" hidden>
+    <header class="top">
+      <h2>SG <span>Battle</span></h2>
+      <div class="top-actions">
+        <button class="wallet-chip" id="chip" aria-label="Open wallet"><span class="coin"></span><b id="chipBal">0</b></button>
+        <button class="out-chip" data-act="signout" aria-label="Sign out">Sign out</button>
+      </div>
+    </header>
+    <main id="view"></main>
+    <nav class="tabs" id="nav">
+      <button data-tab="matches" class="on">Matches</button>
+      <button data-tab="mine">My matches</button>
+      <button data-tab="wallet">Wallet</button>
+      <button data-tab="admin" id="adminTab" hidden>Admin</button>
+    </nav>
+  </section>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" hidden></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ===================== CONFIG ===================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyBPb8lZtDxL2v8XkkuxRlTL409ChjOlrVE",
+  authDomain: "battle-master-67a3d.firebaseapp.com",
+  projectId: "battle-master-67a3d",
+  storageBucket: "battle-master-67a3d.firebasestorage.app",
+  messagingSenderId: "813910485023",
+  appId: "1:813910485023:web:c4f6c5a9e221ed57068d2a",
+  measurementId: "G-DTB3KLCT5D"
+};
+const UPI_ID = "yourname@upi";   // where players send money (1 coin = ₹1)
+const MIN_DEPOSIT = 10;
+const MIN_WITHDRAWAL = 50;
+const PRIZE_POOL = 1000;            // default prize pool
+// per kill defaults to entry fee - 2 for Per Kill matches (admins can set a custom amount per match)
+const MODES = ['Solo','Duo','Squad'];
+const GAME_MODES = ['Clash Squad','Lone Wolf'];
+const ADMIN_GAME_MODES = ['Clash Squad','Lone Wolf','Battle Royale'];
+const MATCH_TYPES = {
+  per_kill: 'Per Kill',
+  survival: 'Survival'
+};
+const STATUSES = {upcoming:'Open',live:'Live',completed:'Completed',cancelled:'Cancelled'};
+const COLOR_THEMES = {
+  ember: {
+    label: '1. Tactical Ember',
+    vars: {
+      '--bg':'#14160f','--panel':'#1d2016','--panel2':'#262a1c','--line':'#3a3f2b',
+      '--ink':'#f1eedf','--mute':'#9a9c86','--flame':'#ff7a1a','--flame-d':'#c95a08',
+      '--khaki':'#d3bd7e','--ok':'#8fcf5a','--bad':'#ff5d4d'
+    },
+    btnInk: '#1a0d00',
+    topBg: 'rgba(20,22,15,.92)'
+  },
+  volt: {
+    label: '2. Cyber Volt',
+    vars: {
+      '--bg':'#0c0f14','--panel':'#141922','--panel2':'#1c2330','--line':'#2a3446',
+      '--ink':'#f0f4f8','--mute':'#8c99ad','--flame':'#a3ff12','--flame-d':'#7bc900',
+      '--khaki':'#22d3ee','--ok':'#4ade80','--bad':'#ff5d4d'
+    },
+    btnInk: '#0b1200',
+    topBg: 'rgba(12,15,20,.92)'
+  },
+  crimson: {
+    label: '3. Crimson Arena',
+    vars: {
+      '--bg':'#120d10','--panel':'#1c1418','--panel2':'#271b21','--line':'#3d2a33',
+      '--ink':'#f7f0f2','--mute':'#a6939c','--flame':'#ff3b5c','--flame-d':'#c82340',
+      '--khaki':'#f5c451','--ok':'#7be078','--bad':'#ff6b4a'
+    },
+    btnInk: '#ffffff',
+    topBg: 'rgba(18,13,16,.92)'
+  },
+  violet: {
+    label: '4. Royal Violet',
+    vars: {
+      '--bg':'#0f0d18','--panel':'#181526','--panel2':'#221e36','--line':'#352f52',
+      '--ink':'#f3f1fa','--mute':'#9b95b3','--flame':'#9d6bff','--flame-d':'#7842e6',
+      '--khaki':'#5eead4','--ok':'#86efac','--bad':'#fb7185'
+    },
+    btnInk: '#ffffff',
+    topBg: 'rgba(15,13,24,.92)'
+  },
+  daylight: {
+    label: '5. Daylight Command',
+    vars: {
+      '--bg':'#f4f3ee','--panel':'#ffffff','--panel2':'#eae7de','--line':'#d4cfc2',
+      '--ink':'#181a14','--mute':'#5f6356','--flame':'#ea580c','--flame-d':'#c2410c',
+      '--khaki':'#1e3a8a','--ok':'#15803d','--bad':'#dc2626'
+    },
+    btnInk: '#ffffff',
+    topBg: 'rgba(244,243,238,.94)'
+  }
+};
+const DEFAULT_APP_CONFIG = {
+  themeKey: 'violet',
+  minDeposit: MIN_DEPOSIT,
+  minWithdrawal: MIN_WITHDRAWAL,
+  depositPresets: [20, 50, 100, 200, 500, 1000],
+  allowCustomDeposit: true,
+  withdrawPresets: [50, 100, 200, 500],
+  allowCustomWithdraw: true,
+  visibleGameModes: ['Clash Squad', 'Lone Wolf'],
+  showGameModeBadgeOnCard: true,
+  showMatchTypeOnCard: true,
+  showTeamModeBadgeOnCard: true,
+  showPrizePoolOnCard: true,
+  showPerKillOnCard: true,
+  showSlotsBarOnCard: true
+};
+/* ================================================== */
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth(), db = firebase.firestore();
+const FV = firebase.firestore.FieldValue, TS = firebase.firestore.Timestamp;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = { user:null, profile:null, matches:[], joined:new Set(), secrets:{}, filter:'All', gameFilter:'All', typeFilter:'All', tab:'matches',
+            txns:[], deposits:[], withdrawals:[], pending:[], pendingWithdrawals:[], appConfig:structuredClone(DEFAULT_APP_CONFIG), unsub:[] };
+
+/* ---------- helpers ---------- */
+function toast(msg){
+  const t=$('#toast'); t.textContent=msg; t.hidden=false;
+  clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,2800);
+}
+function fmtTime(ts){
+  if(!ts||!ts.toDate) return 'Time to be announced';
+  return ts.toDate().toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+}
+function fmtShort(ts){
+  return ts&&ts.toDate ? ts.toDate().toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) : 'just now';
+}
+const bal = () => (S.profile && S.profile.wallet) || 0;
+const cfg = () => Object.assign({}, DEFAULT_APP_CONFIG, S.appConfig || {});
+const curMinDeposit = () => {
+  const n = Number(cfg().minDeposit);
+  return Number.isInteger(n) && n >= 1 ? n : MIN_DEPOSIT;
+};
+const curMinWithdrawal = () => {
+  const n = Number(cfg().minWithdrawal);
+  return Number.isInteger(n) && n >= 1 ? n : MIN_WITHDRAWAL;
+};
+function applyTheme(themeKey){
+  const t = COLOR_THEMES[themeKey] || COLOR_THEMES.violet;
+  const root = document.documentElement;
+  Object.entries(t.vars).forEach(([k,v])=>root.style.setProperty(k,v));
+  root.style.setProperty('--btn-ink', t.btnInk || '#ffffff');
+  root.style.setProperty('--top-bg', t.topBg || 'rgba(15,13,24,.92)');
+  const meta = $('meta[name="theme-color"]');
+  if(meta) meta.setAttribute('content', t.vars['--bg']);
+  try { localStorage.setItem('sg_theme_key', themeKey); } catch(e) {}
+}
+try {
+  const savedKey = localStorage.getItem('sg_theme_key');
+  if (savedKey && COLOR_THEMES[savedKey]) applyTheme(savedKey);
+} catch(e) {}
+function friendly(e){
+  const m={'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.',
+    'auth/user-not-found':'No account with that email. Sign up first.','auth/email-already-in-use':'That email already has an account. Log in instead.',
+    'auth/weak-password':'Password needs at least 6 characters.','auth/invalid-email':'Enter a valid email address.',
+    'auth/too-many-requests':'Too many attempts. Wait a minute and try again.','auth/network-request-failed':'No internet connection.'};
+  return m[e.code] || e.message || 'Something went wrong. Try again.';
+}
+
+/* ---------- Auth UI ---------- */
+let authMode='login';
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
+  authMode=b.dataset.mode;
+  document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#signupOnly').hidden = authMode!=='signup';
+  $('#aGo').textContent = authMode==='signup' ? 'Create account' : 'Log in';
+  $('#aPass').autocomplete = authMode==='signup' ? 'new-password' : 'current-password';
+  $('#aErr').textContent='';
+});
+$('#aGo').onclick = async () => {
+  const btn=$('#aGo'), err=$('#aErr'); err.textContent='';
+  const email=$('#aEmail').value.trim(), pass=$('#aPass').value;
+  if(!email||!pass){err.textContent='Enter your email and password.';return;}
+  btn.disabled=true;
+  try{
+    if(authMode==='signup'){
+      const name=$('#aName').value.trim(), ign=$('#aIgn').value.trim();
+      if(!name||!ign){err.textContent='Enter your name and in-game name.';btn.disabled=false;return;}
+      const cred=await auth.createUserWithEmailAndPassword(email,pass);
+      await db.doc('users/'+cred.user.uid).set({name,ign,email,wallet:0,isAdmin:false,createdAt:FV.serverTimestamp()});
+    }else{
+      await auth.signInWithEmailAndPassword(email,pass);
+    }
+  }catch(e){err.textContent=friendly(e);}
+  btn.disabled=false;
+};
+['aEmail','aPass'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')$('#aGo').click();}));
+
+function openSignOutModal(){
+  const name = S.profile?.name || S.user?.email || 'Player';
+  const ign = S.profile?.ign ? ` · IGN: ${esc(S.profile.ign)}` : '';
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sign out">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Sign out?</h3>
+    <p style="color:var(--mute);margin-bottom:16px">Signed in as <b style="color:var(--ink)">${esc(name)}</b>${ign}<br>
+      You will need to log back in to join matches or check room IDs.</p>
+    <button class="btn danger" id="soGo">Sign out</button>
+    <button class="btn ghost" id="soNo" style="margin-top:10px">Stay signed in</button>
+  </div></div>`;
+  $('#mx').onclick=$('#soNo').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#soGo').onclick=async()=>{
+    const btn=$('#soGo'); btn.disabled=true; btn.textContent='Signing out…';
+    try{
+      await auth.signOut();
+      closeModal();
+      toast('Signed out.');
+    }catch(e){
+      toast(e.message||'Could not sign out.');
+      btn.disabled=false; btn.textContent='Sign out';
+    }
+  };
+}
+
+/* ---------- Session ---------- */
+auth.onAuthStateChanged(user=>{
+  S.unsub.forEach(u=>u()); S.unsub=[];
+  S.user=user; S.profile=null; S.joined=new Set(); S.secrets={}; S.matches=[]; S.txns=[]; S.deposits=[]; S.withdrawals=[]; S.pending=[]; S.pendingWithdrawals=[];
+  $('#loading').hidden=true;
+  if(!user){ S.tab='matches'; $('#auth').hidden=false; $('#main').hidden=true; return; }
+  $('#auth').hidden=true; $('#main').hidden=false;
+  const uid=user.uid;
+  const onErr=e=>toast('Sync problem: '+(e.code||e.message));
+
+  S.unsub.push(db.doc('config/app').onSnapshot(s=>{
+    S.appConfig = s.exists ? Object.assign({}, DEFAULT_APP_CONFIG, s.data()) : structuredClone(DEFAULT_APP_CONFIG);
+    applyTheme(S.appConfig.themeKey);
+    render();
+  },()=>{}));
+  S.unsub.push(db.doc('users/'+uid).onSnapshot(s=>{
+    S.profile=s.exists?s.data():{wallet:0};
+    $('#chipBal').textContent=bal();
+    $('#adminTab').hidden=!S.profile.isAdmin;
+    render();
+  },onErr));
+  S.unsub.push(db.collection('matches').orderBy('startTime').onSnapshot(s=>{
+    S.matches=s.docs.map(d=>({id:d.id,...d.data()})); render();
+  },onErr));
+  S.unsub.push(db.collection('users/'+uid+'/joined').onSnapshot(s=>{
+    S.joined=new Set(s.docs.map(d=>d.id));
+    S.joined.forEach(id=>{ if(!S.secrets[id]) loadSecret(id); });
+    render();
+  },onErr));
+  S.unsub.push(db.collection('users/'+uid+'/transactions').orderBy('createdAt','desc').limit(50).onSnapshot(s=>{
+    S.txns=s.docs.map(d=>({id:d.id,...d.data()})); render();
+  },onErr));
+  S.unsub.push(db.collection('deposits').where('uid','==',uid).onSnapshot(s=>{
+    S.deposits=s.docs.map(d=>({id:d.id,...d.data()}))
+      .sort((a,b)=>(b.createdAt?.seconds||9e9)-(a.createdAt?.seconds||9e9)); render();
+  },onErr));
+  S.unsub.push(db.collection('withdrawals').where('uid','==',uid).onSnapshot(s=>{
+    S.withdrawals=s.docs.map(d=>({id:d.id,...d.data()}))
+      .sort((a,b)=>(b.createdAt?.seconds||9e9)-(a.createdAt?.seconds||9e9)); render();
+  },onErr));
+});
+// listens live, so room ID / password edits by the admin reach players instantly
+function loadSecret(id){
+  S.secrets[id]={loading:true};
+  S.unsub.push(db.doc(`matches/${id}/secret/room`).onSnapshot(d=>{
+    S.secrets[id]=d.exists?d.data():{none:true}; render();
+  },()=>{ delete S.secrets[id]; render(); }));
+}
+// admin listener (only when flagged admin)
+let adminUnsub=null;
+function syncAdmin(){
+  if(S.profile?.isAdmin && !adminUnsub){
+    const u1=db.collection('deposits').where('status','==','pending').onSnapshot(s=>{
+      S.pending=s.docs.map(d=>({id:d.id,...d.data()})); if(S.tab==='admin') render();
+    },()=>{});
+    const u2=db.collection('withdrawals').where('status','==','pending').onSnapshot(s=>{
+      S.pendingWithdrawals=s.docs.map(d=>({id:d.id,...d.data()})); if(S.tab==='admin') render();
+    },()=>{});
+    adminUnsub=()=>{u1();u2();};
+    S.unsub.push(()=>{adminUnsub&&adminUnsub();adminUnsub=null;});
+  }
+}
+
+/* ---------- Nav ---------- */
+$('#nav').onclick=e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  S.tab=b.dataset.tab; render();
+};
+$('#chip').onclick=()=>openWallet();
+
+/* ---------- Render ---------- */
+function render(){
+  if(!S.user) return;
+  syncAdmin();
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
+  const v=$('#view');
+  if(S.tab==='matches') v.innerHTML=matchesView(false);
+  else if(S.tab==='mine') v.innerHTML=matchesView(true);
+  else if(S.tab==='wallet') v.innerHTML=walletView();
+  else if(S.tab==='admin') v.innerHTML=adminView();
+}
+
+const isNum = v => typeof v==='number' && isFinite(v);
+const gameModeOf = m => (ADMIN_GAME_MODES.includes(m.gameMode) ? m.gameMode : 'Clash Squad');
+const isShortMode = gMode => gMode === 'Clash Squad' || gMode === 'Lone Wolf';
+const showMatchTypeFor = m => !isShortMode(gameModeOf(m));
+const matchTypeOf = m => (m.matchType === 'survival' ? 'survival' : 'per_kill');
+const matchTypeLabel = m => MATCH_TYPES[matchTypeOf(m)];
+const prizeOf = m => isNum(m.prizePoolCustom) ? m.prizePoolCustom : (isNum(m.prizePool) ? m.prizePool : PRIZE_POOL);
+const perKillOf = m => isNum(m.perKillCustom) ? m.perKillCustom : (isNum(m.perKill) ? m.perKill : Math.max(0,(m.entryFee||0)-2));
+
+function matchCard(m){
+  const c = cfg();
+  const joined=S.joined.has(m.id), max=m.maxSlots||0, taken=m.joinedCount||0, left=Math.max(0,max-taken);
+  const gMode=gameModeOf(m);
+  const hasMatchType = showMatchTypeFor(m) && c.showMatchTypeOnCard!==false;
+  const mType=matchTypeOf(m);
+  const isSurvival = hasMatchType && mType==='survival';
+  const perKill=perKillOf(m);
+  const full=left===0, started=m.status && m.status!=='upcoming';
+  const sec=S.secrets[m.id];
+  let room='';
+  if(joined){
+    room = sec && sec.roomId
+      ? `<div class="room"><div><small>Room ID</small><code>${esc(sec.roomId)}</code></div><div><small>Password</small><code>${esc(sec.password||'—')}</code></div></div>`
+      : `<div class="room locked">Room details appear here once the host publishes them.</div>`;
+  }else{
+    room=`<div class="room locked">Room ID and password unlock after you join.</div>`;
+  }
+  let action;
+  if(joined) action=`<span class="tag ok">You're in · slot booked</span>`;
+  else if(started) action=`<span class="tag bad">${({live:'Match is live',completed:'Match finished',cancelled:'Match cancelled'})[m.status]||'Registration closed'}</span>`;
+  else if(full) action=`<span class="tag bad">Match full</span>`;
+  else action=`<button class="btn" data-join="${m.id}">Join for ${m.entryFee||0} coins</button>`;
+
+  const showKill = c.showPerKillOnCard!==false && hasMatchType && !isSurvival;
+  const secondaryStat = showKill
+    ? `<div class="kill"><small>Per kill</small><div class="big">₹${perKill}<span>/ kill</span></div></div>`
+    : (hasMatchType && isSurvival ? `<div class="kill"><small>Format</small><div class="big">BOOYAH<span>rank win</span></div></div>` : '');
+
+  const showPrize = c.showPrizePoolOnCard!==false;
+  const prizeBlock = showPrize
+    ? `<div class="prizes"><div class="prize"><small>${!showMatchTypeFor(m) ? (gMode+' prize pool') : (isSurvival?'Survival prize pool':'Prize pool')}</small><div class="big"><span class="coin"></span>${prizeOf(m)}</div></div>${secondaryStat}</div>`
+    : (secondaryStat ? `<div class="prizes">${secondaryStat}</div>` : '');
+
+  const showGModeBadge = c.showGameModeBadgeOnCard!==false && GAME_MODES.includes(gMode);
+  const showTeamBadge = c.showTeamModeBadgeOnCard!==false;
+  const showSlotsBar = c.showSlotsBarOnCard!==false;
+
+  return `<article class="card">
+    <div class="hd">
+      <div><h3>${esc(m.title||'Custom room')}</h3><div class="when">${fmtTime(m.startTime)}</div></div>
+      <div class="badges">
+        ${showGModeBadge ? `<span class="gmode">${esc(gMode)}</span>` : ''}
+        ${hasMatchType ? `<span class="mtype ${isSurvival?'surv':''}">${esc(matchTypeLabel(m))}</span>` : ''}
+        ${showTeamBadge ? `<span class="mode">${esc(m.mode||'Solo')}</span>` : ''}
+      </div>
+    </div>
+    ${prizeBlock}
+    <div class="meta"><div><small>Entry fee</small><b>${m.entryFee||0} coins</b></div><div><small>Slots left</small><b>${left} / ${max}</b></div></div>
+    ${showSlotsBar ? `<div class="bar"><i style="width:${max?Math.min(100,taken/max*100):0}%"></i></div>` : ''}
+    <div class="ft">${room}${action}</div></article>`;
+}
+
+function matchesView(mine){
+  const allowedModes = Array.isArray(cfg().visibleGameModes) && cfg().visibleGameModes.length
+    ? cfg().visibleGameModes.filter(g=>GAME_MODES.includes(g))
+    : GAME_MODES;
+  if(!mine && S.gameFilter!=='All' && !allowedModes.includes(S.gameFilter)) S.gameFilter='All';
+  const hideTypeFilter = !mine && isShortMode(S.gameFilter);
+  if(hideTypeFilter && S.typeFilter!=='All') S.typeFilter='All';
+  let list=S.matches;
+  if(mine) list=list.filter(m=>S.joined.has(m.id));
+  else {
+    list=list.filter(m=>!GAME_MODES.includes(gameModeOf(m)) || allowedModes.includes(gameModeOf(m)));
+    if(S.gameFilter!=='All') list=list.filter(m=>gameModeOf(m)===S.gameFilter);
+    if(!hideTypeFilter && S.typeFilter!=='All') list=list.filter(m=>showMatchTypeFor(m) && matchTypeOf(m)===S.typeFilter);
+    if(S.filter!=='All') list=list.filter(m=>m.mode===S.filter);
+  }
+  const gameChips = mine ? '' : `<div class="chips" aria-label="Game mode">
+    ${['All',...allowedModes].map(g=>`<button class="chip ${S.gameFilter===g?'on':''}" data-gamefilter="${g}">${g}</button>`).join('')}
+  </div>`;
+  const typeChips = (mine || hideTypeFilter) ? '' : `<div class="chips" aria-label="Match type">
+    ${[['All','All Types'],['survival','Survival'],['per_kill','Per Kill']].map(([k,label])=>
+      `<button class="chip type-chip ${S.typeFilter===k?'on':''}" data-typefilter="${k}">${label}</button>`).join('')}
+  </div>`;
+  const modeChips = mine ? '' : `<div class="chips" aria-label="Team mode">
+    ${['All','Solo','Duo','Squad'].map(f=>`<button class="chip ${S.filter===f?'on':''}" data-filter="${f}">${f}</button>`).join('')}
+  </div>`;
+  const filterLabel = [
+    S.gameFilter==='All'?'':S.gameFilter,
+    (!hideTypeFilter && S.typeFilter!=='All')?MATCH_TYPES[S.typeFilter]:'',
+    S.filter==='All'?'':S.filter
+  ].filter(Boolean).join(' ');
+  const empty = mine
+    ? `<div class="empty"><b>No matches booked</b>Join a Clash Squad or Lone Wolf match from the Matches tab and it shows up here with its room details.</div>`
+    : `<div class="empty"><b>No ${filterLabel?filterLabel+' ':''}matches yet</b>New rooms are posted regularly. Check back soon.</div>`;
+  return (mine?'<h2 class="h-title cond">My matches</h2>':'')+gameChips+typeChips+modeChips+(list.length?list.map(matchCard).join(''):empty);
+}
+
+function accountSection(){
+  const name = S.profile?.name || 'Player';
+  const ign = S.profile?.ign ? `IGN: ${esc(S.profile.ign)} · ` : '';
+  const email = S.user?.email ? esc(S.user.email) : '';
+  return `<div class="acct-box">
+    <div class="acct-hd">
+      <div>
+        <b>${esc(name)}</b>
+        <small>${ign}${email}</small>
+      </div>
+      <button class="btn danger sm" data-act="signout">Sign out</button>
+    </div>
+  </div>`;
+}
+
+function walletView(){
+  const rows=S.txns.map(t=>`<div class="row"><div>${esc(t.note||t.type)}<small>${fmtShort(t.createdAt)}</small></div>
+    <div class="amt ${t.amount>=0?'plus':'minus'}">${t.amount>=0?'+':''}${t.amount}</div></div>`).join('');
+  const dep=S.deposits.map(d=>`<div class="row"><div>UTR ${esc(d.utr)}<small>${fmtShort(d.createdAt)} · ${d.amount} coins${d.note?' · '+esc(d.note):''}</small></div>
+    <span class="tag ${d.status==='approved'?'ok':d.status==='rejected'?'bad':''}" ${d.status==='pending'?'style="color:var(--khaki);border:1px solid var(--khaki)"':''}>${esc(d.status)}</span></div>`).join('');
+  const wd=S.withdrawals.map(w=>`<div class="row"><div>UPI ${esc(w.upiId||'')}<small>${fmtShort(w.createdAt)} · ₹${w.amount} (${w.amount} coins)</small></div>
+    <span class="tag ${w.status==='approved'?'ok':w.status==='rejected'?'bad':''}" ${w.status==='pending'?'style="color:var(--khaki);border:1px solid var(--khaki)"':''}>${esc(w.status)}</span></div>`).join('');
+  return `<h2 class="h-title cond">Wallet</h2>
+    <div class="balance"><div><small style="color:var(--mute)">Available coins</small><div class="n">${bal()}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button class="btn" style="width:auto;padding:12px 18px" data-act="deposit">Add coins</button>
+      <button class="btn ghost" style="width:auto;padding:12px 16px;border:1px solid var(--line)" data-act="withdraw">Withdraw</button>
+    </div></div>
+    <small class="hint" style="margin:-8px 0 14px">Minimum withdrawal: ${curMinWithdrawal()} coins (₹${curMinWithdrawal()}) · 1 coin = ₹1</small>
+    <h3 class="cond" style="font-size:20px;margin-top:18px">Withdrawal requests</h3>${wd||'<div class="empty" style="padding:20px">No withdrawals yet.</div>'}
+    <h3 class="cond" style="font-size:20px;margin-top:18px">Deposit requests</h3>${dep||'<div class="empty" style="padding:20px">No deposits yet.</div>'}
+    <h3 class="cond" style="font-size:20px;margin-top:18px">Coin history</h3>${rows||'<div class="empty" style="padding:20px">No activity yet.</div>'}
+    ${accountSection()}`;
+}
+
+function adminView(){
+  if(!S.profile?.isAdmin) return '<div class="empty"><b>Admins only</b></div>';
+  const wrows=S.pendingWithdrawals.map(w=>`<div class="row"><div>${esc(w.name||w.uid.slice(0,6))} · <b>${w.amount}</b> coins (₹${w.amount})<small>UPI ${esc(w.upiId||'')} · ${fmtShort(w.createdAt)}</small></div>
+    <div style="display:flex;gap:6px"><button class="tag ok" data-wapprove="${w.id}">Approve</button><button class="tag bad" data-wreject="${w.id}">Reject</button></div></div>`).join('');
+  const rows=S.pending.map(d=>`<div class="row"><div>${esc(d.name||d.uid.slice(0,6))} · <b>${d.amount}</b> coins<small>UTR ${esc(d.utr)} · ${fmtShort(d.createdAt)}${d.note?' · '+esc(d.note):''}</small></div>
+    <div style="display:flex;gap:6px"><button class="tag ok" data-approve="${d.id}">Approve</button><button class="tag bad" data-reject="${d.id}">Reject</button></div></div>`).join('');
+  const mrows=S.matches.map(m=>{
+    const st=m.status||'upcoming';
+    const gMode=gameModeOf(m);
+    const hasMatchType = showMatchTypeFor(m);
+    const isSurv = hasMatchType && matchTypeOf(m)==='survival';
+    const rewardInfo = !hasMatchType ? `Prize ${prizeOf(m)}` : (isSurv ? `Survival · Prize ${prizeOf(m)}` : `Per Kill · Prize ${prizeOf(m)} · ₹${perKillOf(m)}/kill`);
+    const modeLine = hasMatchType ? `${esc(gMode)} · ${esc(matchTypeLabel(m))} · ${esc(m.mode||'Solo')}` : `${esc(gMode)} · ${esc(m.mode||'Solo')}`;
+    return `<div class="arow"><div class="t"><div><b>${esc(m.title||'Custom room')}</b>
+      <small>${modeLine} · ${fmtTime(m.startTime)}</small>
+      <small>Entry ${m.entryFee||0} · ${rewardInfo} · ${m.joinedCount||0}/${m.maxSlots||0} joined</small></div>
+      <span class="tag ${st==='upcoming'?'ok':st==='live'?'k':st==='cancelled'?'bad':'m'}">${esc(STATUSES[st]||st)}</span></div>
+      <div class="acts"><button class="tag k" data-edit="${m.id}">Edit</button><button class="tag bad" data-del="${m.id}">Delete</button></div></div>`;
+  }).join('');
+  return `<h2 class="h-title cond">Admin</h2>
+    <div class="sec-hd"><h3 class="cond">Matches (${S.matches.length})</h3><button class="btn sm" data-act="newMatch">+ New match</button></div>
+    ${mrows||'<div class="empty" style="padding:20px">No matches yet. Create one or add the demo set below.</div>'}
+    <button class="btn ghost" data-act="seed" style="margin-top:14px">Add 4 demo matches (BR, Clash Squad &amp; Lone Wolf)</button>
+    <h3 class="cond" style="font-size:20px;margin-top:20px">Pending withdrawals (${S.pendingWithdrawals.length})</h3>
+    ${wrows||'<div class="empty" style="padding:20px">No withdrawal requests.</div>'}
+    <h3 class="cond" style="font-size:20px;margin-top:20px">Pending deposits (${S.pending.length})</h3>
+    ${rows||'<div class="empty" style="padding:20px">Nothing to review.</div>'}
+    ${adminVisibilityPanel()}
+    ${accountSection()}`;
+}
+
+function adminVisibilityPanel(){
+  const c = cfg();
+  const visModes = Array.isArray(c.visibleGameModes) ? c.visibleGameModes : GAME_MODES;
+  const chk = (id, label, checked) =>
+    `<label class="chk" style="margin:6px 0"><input type="checkbox" id="${id}" ${checked?'checked':''}><span>${label}</span></label>`;
+  return `<fieldset class="fs" style="margin-top:24px;padding-top:14px"><legend>User visibility, coins &amp; theme</legend>
+    <p class="hint" style="margin-bottom:10px">Choose what players see in Matches, Wallet, and color theme.</p>
+    <label class="f"><b>Color scheme</b>
+      <select class="in" id="cfgTheme">
+        ${Object.entries(COLOR_THEMES).map(([k,t])=>`<option value="${k}" ${(c.themeKey||'violet')===k?'selected':''}>${esc(t.label)}</option>`).join('')}
+      </select>
+    </label>
+    <b style="display:block;font-weight:500;font-size:13px;color:var(--mute);margin:8px 0 4px">Game mode filter chips visible to users</b>
+    ${GAME_MODES.map(gm=>chk('cfgMode_'+gm.replace(/\s+/g,'_'), gm, visModes.includes(gm))).join('')}
+    <b style="display:block;font-weight:500;font-size:13px;color:var(--mute);margin:12px 0 4px">Match card elements visible to users</b>
+    ${chk('cfgCardGMode','Show game mode badge on card',c.showGameModeBadgeOnCard!==false)}
+    ${chk('cfgCardType','Show match type badge (Survival / Per Kill)',c.showMatchTypeOnCard!==false)}
+    ${chk('cfgCardTeam','Show team mode badge (Solo / Duo / Squad)',c.showTeamModeBadgeOnCard!==false)}
+    ${chk('cfgCardPrize','Show prize pool on card',c.showPrizePoolOnCard!==false)}
+    ${chk('cfgCardKill','Show per-kill rate on card',c.showPerKillOnCard!==false)}
+    ${chk('cfgCardBar','Show slots progress bar on card',c.showSlotsBarOnCard!==false)}
+    <div class="grid2" style="margin-top:10px">
+      <label class="f"><b>Min deposit (coins)</b><input class="in" id="cfgMinDep" type="number" min="1" value="${curMinDeposit()}"></label>
+      <label class="f"><b>Min withdrawal (coins)</b><input class="in" id="cfgMinWd" type="number" min="1" value="${curMinWithdrawal()}"></label>
+    </div>
+    <label class="f"><b>Add coins presets (comma-separated)</b><input class="in" id="cfgDepPresets" value="${esc((c.depositPresets||[20,50,100,200,500,1000]).join(', '))}"></label>
+    ${chk('cfgAllowCustomDep','Allow custom deposit amount in Add coins',c.allowCustomDeposit!==false)}
+    <label class="f" style="margin-top:8px"><b>Withdraw presets (comma-separated)</b><input class="in" id="cfgWdPresets" value="${esc((c.withdrawPresets||[50,100,200,500]).join(', '))}"></label>
+    ${chk('cfgAllowCustomWd','Allow custom withdrawal amount',c.allowCustomWithdraw!==false)}
+    <div class="err" id="cfgErr" role="alert"></div>
+    <button class="btn" id="cfgSave" style="margin-top:6px">Save user settings</button>
+  </fieldset>`;
+}
+
+document.addEventListener('click', async e => {
+  const btn = e.target && e.target.closest ? e.target.closest('#cfgSave') : null;
+  if(!btn) return;
+  const err = $('#cfgErr');
+  err.textContent = '';
+  const parseList = s => s.split(',').map(x=>parseInt(x.trim(),10)).filter(n=>Number.isInteger(n)&&n>0);
+  const depPresets = parseList($('#cfgDepPresets').value);
+  const wdPresets = parseList($('#cfgWdPresets').value);
+  const minDep = parseInt($('#cfgMinDep').value,10);
+  const minWd = parseInt($('#cfgMinWd').value,10);
+  if(!Number.isInteger(minDep)||minDep<1){err.textContent='Min deposit must be at least 1.';return;}
+  if(!Number.isInteger(minWd)||minWd<1){err.textContent='Min withdrawal must be at least 1.';return;}
+  if(!depPresets.length){err.textContent='Enter at least one valid Add coins preset.';return;}
+  if(!wdPresets.length){err.textContent='Enter at least one valid Withdraw preset.';return;}
+  const visibleGameModes = GAME_MODES.filter(gm=>$('#cfgMode_'+gm.replace(/\s+/g,'_'))?.checked);
+  const payload = {
+    themeKey: $('#cfgTheme').value,
+    visibleGameModes,
+    showGameModeBadgeOnCard: $('#cfgCardGMode').checked,
+    showMatchTypeOnCard: $('#cfgCardType').checked,
+    showTeamModeBadgeOnCard: $('#cfgCardTeam').checked,
+    showPrizePoolOnCard: $('#cfgCardPrize').checked,
+    showPerKillOnCard: $('#cfgCardKill').checked,
+    showSlotsBarOnCard: $('#cfgCardBar').checked,
+    minDeposit: minDep,
+    minWithdrawal: minWd,
+    depositPresets: depPresets,
+    allowCustomDeposit: $('#cfgAllowCustomDep').checked,
+    withdrawPresets: wdPresets,
+    allowCustomWithdraw: $('#cfgAllowCustomWd').checked,
+    updatedAt: FV.serverTimestamp()
+  };
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try{
+    await db.doc('config/app').set(payload, {merge:true});
+    S.appConfig = Object.assign({}, DEFAULT_APP_CONFIG, payload);
+    applyTheme(payload.themeKey);
+    toast('User settings saved.');
+    render();
+  }catch(ex){
+    err.textContent = ex.message || 'Could not save settings.';
+    btn.disabled = false; btn.textContent = 'Save user settings';
+  }
+});
+
+/* ---------- Click delegation ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-filter],[data-gamefilter],[data-typefilter],[data-join],[data-act],[data-approve],[data-reject],[data-wapprove],[data-wreject],[data-edit],[data-del]'); if(!t) return;
+  if(t.dataset.filter){S.filter=t.dataset.filter;render();}
+  else if(t.dataset.gamefilter){S.gameFilter=t.dataset.gamefilter;render();}
+  else if(t.dataset.typefilter){S.typeFilter=t.dataset.typefilter;render();}
+  else if(t.dataset.join) joinMatch(t.dataset.join,t);
+  else if(t.dataset.act==='deposit') openWallet();
+  else if(t.dataset.act==='withdraw') openWithdraw();
+  else if(t.dataset.act==='signout') openSignOutModal();
+  else if(t.dataset.act==='seed') seedMatches();
+  else if(t.dataset.act==='newMatch') openMatchForm(null);
+  else if(t.dataset.edit) openMatchForm(t.dataset.edit);
+  else if(t.dataset.del) openDeleteMatch(t.dataset.del);
+  else if(t.dataset.approve) reviewDeposit(t.dataset.approve,true);
+  else if(t.dataset.reject) reviewDeposit(t.dataset.reject,false);
+  else if(t.dataset.wapprove) reviewWithdrawal(t.dataset.wapprove,true);
+  else if(t.dataset.wreject) reviewWithdrawal(t.dataset.wreject,false);
+});
+
+/* ---------- Join match (atomic) ---------- */
+async function joinMatch(matchId,btn){
+  const m=S.matches.find(x=>x.id===matchId); if(!m) return;
+  const fee=m.entryFee||0;
+  if(bal()<fee){ toast(`You need ${fee-bal()} more coins.`); openWallet(fee-bal()); return; }
+  if(!confirm(`Join "${m.title}" (${gameModeOf(m)} · ${matchTypeLabel(m)}) for ${fee} coins?`)) return;
+  btn.disabled=true; btn.textContent='Booking…';
+  const uid=S.user.uid;
+  const userRef=db.doc('users/'+uid), matchRef=db.doc('matches/'+matchId),
+        joinRef=db.doc(`users/${uid}/joined/${matchId}`), partRef=db.doc(`matches/${matchId}/participants/${uid}`),
+        txRef=db.collection(`users/${uid}/transactions`).doc();
+  try{
+    await db.runTransaction(async tx=>{
+      const [u,mt,j]=await Promise.all([tx.get(userRef),tx.get(matchRef),tx.get(joinRef)]);
+      if(!mt.exists) throw new Error('This match no longer exists.');
+      if(j.exists) throw new Error('You already joined this match.');
+      const md=mt.data(), cost=md.entryFee||0, wallet=(u.data()||{}).wallet||0;
+      if(md.status && md.status!=='upcoming') throw new Error('Registration is closed.');
+      if((md.joinedCount||0)>=(md.maxSlots||0)) throw new Error('Match is full.');
+      if(wallet<cost) throw new Error('Not enough coins.');
+      tx.update(userRef,{wallet:wallet-cost});
+      tx.update(matchRef,{joinedCount:(md.joinedCount||0)+1});
+      tx.set(partRef,{uid,name:(u.data()||{}).name||'',ign:(u.data()||{}).ign||'',paid:cost,joinedAt:FV.serverTimestamp()});
+      tx.set(joinRef,{matchId,title:md.title||'',gameMode:gameModeOf(md),matchType:md.matchType||'per_kill',joinedAt:FV.serverTimestamp()});
+      tx.set(txRef,{type:'join',amount:-cost,note:'Joined '+(md.title||'match'),matchId,createdAt:FV.serverTimestamp()});
+    });
+    toast('Slot booked. Good luck!');
+  }catch(e){ toast(e.message||'Could not join. Try again.'); }
+  render();
+}
+
+/* ---------- Wallet / Deposit modal ---------- */
+function closeModal(){ $('#modalRoot').innerHTML=''; }
+function openWallet(suggest){
+  const c = cfg();
+  const minD = curMinDeposit();
+  const amts = Array.isArray(c.depositPresets) && c.depositPresets.length ? c.depositPresets : [20,50,100,200,500,1000];
+  const allowCustom = c.allowCustomDeposit !== false;
+  const initVal = suggest ? Math.max(suggest,minD) : (!allowCustom && amts.length ? amts[0] : '');
+  const customBtnHtml = allowCustom ? `<button type="button" data-custom="1" class="${initVal && !amts.includes(Number(initVal))?'on':''}">Custom</button>` : '';
+  const amtLabel = allowCustom ? `Deposit amount (₹ = coins, min ${minD})` : `Select or enter amount (min ${minD})`;
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Add coins">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Add coins</h3>
+    <div class="pay">1. Pay by UPI to<br><code>${esc(UPI_ID)}</code><br>2. Choose a preset pack${allowCustom?' or enter a custom amount':''}, then submit the 12-digit UTR from your payment app.</div>
+    <b style="display:block;font-weight:500;font-size:13px;color:var(--mute);margin-bottom:6px">Quick amounts (₹ = coins)</b>
+    <div class="quick" style="flex-wrap:wrap">${amts.map(a=>`<button type="button" data-q="${a}" class="${String(initVal)===String(a)?'on':''}">${a}</button>`).join('')}${customBtnHtml}</div>
+    <label class="f" id="customAmtWrap"><b>${amtLabel}</b><input class="in" id="dAmt" type="number" inputmode="numeric" min="${minD}" value="${initVal}" ${allowCustom?'':'readonly'} placeholder="${allowCustom?'Enter any amount e.g. 75 or 350':'Tap a preset above'}"></label>
+    <label class="f"><b>UTR / transaction ID</b><input class="in" id="dUtr" inputmode="numeric" maxlength="22" placeholder="12-digit number"></label>
+    <label class="f"><b>Note (optional)</b><input class="in" id="dNote" maxlength="60" placeholder="e.g. GPay / PhonePe"></label>
+    <div class="err" id="dErr" role="alert"></div>
+    <button class="btn" id="dGo">Submit for verification</button></div></div>`;
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#modalRoot').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{
+    $('#dAmt').value=b.dataset.q;
+    $('#modalRoot').querySelectorAll('.quick button').forEach(x=>x.classList.toggle('on',x===b));
+    $('#dErr').textContent='';
+  });
+  const cBtn = $('#modalRoot').querySelector('[data-custom]');
+  if(cBtn) cBtn.onclick=e=>{
+    const b=e.currentTarget;
+    $('#modalRoot').querySelectorAll('.quick button').forEach(x=>x.classList.toggle('on',x===b));
+    $('#dAmt').value='';
+    $('#dAmt').focus();
+    $('#dErr').textContent='';
+  };
+  $('#dAmt').addEventListener('input',()=>{
+    const val=$('#dAmt').value.trim();
+    const matched=[...$('#modalRoot').querySelectorAll('[data-q]')].find(x=>x.dataset.q===val);
+    $('#modalRoot').querySelectorAll('.quick button').forEach(x=>x.classList.toggle('on', matched ? x===matched : x.hasAttribute('data-custom')));
+  });
+  $('#dGo').onclick=submitDeposit;
+}
+async function submitDeposit(){
+  const err=$('#dErr'), btn=$('#dGo'); err.textContent='';
+  const minD = curMinDeposit();
+  const amount=parseInt($('#dAmt').value,10), utr=$('#dUtr').value.trim().replace(/\s+/g,''), note=$('#dNote').value.trim();
+  if(!amount||amount<minD){err.textContent=`Minimum deposit is ${minD} coins.`;return;}
+  if(!/^\d{12}$/.test(utr)){err.textContent='UTR must be exactly 12 digits.';return;}
+  btn.disabled=true; btn.textContent='Submitting…';
+  try{
+    // doc id = UTR, so the same UTR can never be submitted twice
+    const ref=db.doc('deposits/'+utr);
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref);
+      if(s.exists) throw new Error('This UTR was already submitted.');
+      tx.set(ref,{uid:S.user.uid,name:S.profile?.name||'',amount,utr,note,status:'pending',createdAt:FV.serverTimestamp()});
+    });
+    closeModal(); toast('Submitted. Coins arrive after verification.'); S.tab='wallet'; render();
+  }catch(e){
+    err.textContent = e.code==='permission-denied' ? 'This UTR was already submitted.' : (e.message||'Could not submit. Try again.');
+    btn.disabled=false; btn.textContent='Submit for verification';
+  }
+}
+function openWithdraw(){
+  const c = cfg();
+  const minW = curMinWithdrawal();
+  const curBal=bal();
+  const presets = Array.isArray(c.withdrawPresets) && c.withdrawPresets.length ? c.withdrawPresets : [50,100,200,500];
+  const allowCustomW = c.allowCustomWithdraw !== false;
+  const customWBtn = allowCustomW ? `<button type="button" data-wcustom="1">Custom</button>` : '';
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Withdraw coins">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Withdraw coins</h3>
+    <div class="pay">Available balance: <code>${curBal} coins</code> (₹${curBal})<br>Minimum withdrawal is <code>${minW} coins</code> (₹${minW}). Coins are held while pending and refunded if rejected.</div>
+    <label class="f"><b>Withdrawal amount (min ${minW} coins)</b><input class="in" id="wAmt" type="number" inputmode="numeric" min="${minW}" max="${curBal}" ${allowCustomW?'':'readonly'} placeholder="${allowCustomW?`Enter amount (min ${minW})`:'Tap a preset above'}"></label>
+    <div class="quick" style="flex-wrap:wrap">${presets.map(a=>`<button type="button" data-wq="${a}">${a}</button>`).join('')}${customWBtn}</div>
+    <label class="f"><b>Your UPI ID</b><input class="in" id="wUpi" maxlength="64" placeholder="yourname@upi"></label>
+    <div class="err" id="wErr" role="alert"></div>
+    <button class="btn" id="wGo">Request withdrawal</button></div></div>`;
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#modalRoot').querySelectorAll('[data-wq]').forEach(b=>b.onclick=()=>{
+    $('#wAmt').value=b.dataset.wq;
+    $('#modalRoot').querySelectorAll('.quick button').forEach(x=>x.classList.toggle('on',x===b));
+    $('#wErr').textContent='';
+  });
+  const wcBtn = $('#modalRoot').querySelector('[data-wcustom]');
+  if(wcBtn) wcBtn.onclick=e=>{
+    const b=e.currentTarget;
+    $('#modalRoot').querySelectorAll('.quick button').forEach(x=>x.classList.toggle('on',x===b));
+    $('#wAmt').value='';
+    $('#wAmt').focus();
+    $('#wErr').textContent='';
+  };
+  $('#wGo').onclick=submitWithdrawal;
+}
+async function submitWithdrawal(){
+  const err=$('#wErr'), btn=$('#wGo'); err.textContent='';
+  const minW = curMinWithdrawal();
+  const amount=parseInt($('#wAmt').value,10);
+  const upiId=$('#wUpi').value.trim();
+  if(!Number.isInteger(amount) || amount < minW){
+    err.textContent=`Minimum withdrawal amount is ${minW} coins.`;
+    return;
+  }
+  if(amount > bal()){
+    err.textContent=`Insufficient balance. You have ${bal()} coins.`;
+    return;
+  }
+  if(!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(upiId)){
+    err.textContent='Enter a valid UPI ID (e.g. name@upi).';
+    return;
+  }
+  btn.disabled=true; btn.textContent='Submitting…';
+  const uid=S.user.uid;
+  const userRef=db.doc('users/'+uid);
+  const wRef=db.collection('withdrawals').doc();
+  const txRef=db.collection(`users/${uid}/transactions`).doc();
+  try{
+    await db.runTransaction(async tx=>{
+      const u=await tx.get(userRef);
+      const wallet=(u.data()||{}).wallet||0;
+      if(amount < minW) throw new Error(`Minimum withdrawal amount is ${MIN_WITHDRAWAL} coins.`);
+      if(wallet < amount) throw new Error('Insufficient balance.');
+      tx.update(userRef,{wallet:wallet-amount});
+      tx.set(wRef,{uid,name:S.profile?.name||'',upiId,amount,status:'pending',createdAt:FV.serverTimestamp()});
+      tx.set(txRef,{type:'withdraw',amount:-amount,note:`Withdrawal requested (${upiId})`,withdrawalId:wRef.id,createdAt:FV.serverTimestamp()});
+    });
+    closeModal(); toast('Withdrawal request submitted.'); S.tab='wallet'; render();
+  }catch(e){
+    err.textContent=e.message||'Could not submit withdrawal.';
+    btn.disabled=false; btn.textContent='Request withdrawal';
+  }
+}
+async function reviewWithdrawal(id,approve){
+  const ref=db.doc('withdrawals/'+id);
+  try{
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref); if(!s.exists) throw new Error('Withdrawal not found.');
+      const w=s.data(); if(w.status!=='pending') throw new Error('Already reviewed.');
+      if(!approve){
+        const uRef=db.doc('users/'+w.uid), u=await tx.get(uRef);
+        tx.update(uRef,{wallet:((u.data()||{}).wallet||0)+w.amount});
+        tx.set(db.collection(`users/${w.uid}/transactions`).doc(),{type:'refund',amount:w.amount,note:'Withdrawal rejected (refunded)',withdrawalId:id,createdAt:FV.serverTimestamp()});
+      }
+      tx.update(ref,{status:approve?'approved':'rejected',reviewedAt:FV.serverTimestamp()});
+    });
+    toast(approve?'Withdrawal marked approved.':'Rejected and coins refunded.');
+  }catch(e){ toast(e.message); }
+}
+
+/* ---------- Admin ---------- */
+async function reviewDeposit(id,approve){
+  const ref=db.doc('deposits/'+id);
+  try{
+    await db.runTransaction(async tx=>{
+      const s=await tx.get(ref); if(!s.exists) throw new Error('Deposit not found.');
+      const d=s.data(); if(d.status!=='pending') throw new Error('Already reviewed.');
+      if(approve){
+        const uRef=db.doc('users/'+d.uid), u=await tx.get(uRef);
+        tx.update(uRef,{wallet:((u.data()||{}).wallet||0)+d.amount});
+        tx.set(db.collection(`users/${d.uid}/transactions`).doc(),{type:'deposit',amount:d.amount,note:'Deposit approved (UTR '+d.utr+')',createdAt:FV.serverTimestamp()});
+      }
+      tx.update(ref,{status:approve?'approved':'rejected',reviewedAt:FV.serverTimestamp()});
+    });
+    toast(approve?'Approved and credited.':'Rejected.');
+  }catch(e){ toast(e.message); }
+}
+
+/* ---------- Admin: create / edit / delete matches ---------- */
+function toInputTime(ts){
+  const d = ts&&ts.toDate ? ts.toDate() : new Date(Math.ceil((Date.now()+3600e3)/9e5)*9e5);
+  const p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+async function openMatchForm(id){
+  const m = id ? S.matches.find(x=>x.id===id) : null;
+  if(id && !m){ toast('That match no longer exists.'); return; }
+  let sec={};
+  if(m){ try{ const d=await db.doc(`matches/${id}/secret/room`).get(); sec=d.exists?d.data():{}; }catch(e){} }
+  const v=m||{title:'',gameMode:'Clash Squad',matchType:'per_kill',mode:'Squad',entryFee:10,maxSlots:8,status:'upcoming'};
+  const curGame = gameModeOf(v);
+  const curType = matchTypeOf(v);
+  const opt=(list,cur)=>list.map(([k,l])=>`<option value="${k}" ${k===cur?'selected':''}>${l}</option>`).join('');
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="${m?'Edit match':'New match'}">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">${m?'Edit match':'New match'}</h3>
+    <label class="f"><b>Title</b><input class="in" id="fTitle" maxlength="60" value="${esc(v.title)}" placeholder="e.g. Clash Squad Showdown or 1v1 Lone Wolf"></label>
+    <div class="grid2">
+      <label class="f"><b>Game mode</b><select class="in" id="fGameMode">${opt(ADMIN_GAME_MODES.map(x=>[x,x]),curGame)}</select></label>
+      <label class="f" id="typeFieldWrap"><b>Match type</b><select class="in" id="fType">${opt(Object.entries(MATCH_TYPES),curType)}</select></label>
+    </div>
+    <div class="grid2">
+      <label class="f"><b>Team / squad size</b><select class="in" id="fMode">${opt(MODES.map(x=>[x,x]),v.mode||'Solo')}</select></label>
+      <label class="f"><b>Status</b><select class="in" id="fStatus">${opt(Object.entries(STATUSES),v.status||'upcoming')}</select></label>
+    </div>
+    <label class="f"><b>Start time</b><input class="in" id="fStart" type="datetime-local" value="${toInputTime(v.startTime)}"></label>
+    <div class="grid2">
+      <label class="f"><b>Entry fee (coins)</b><input class="in" id="fFee" type="number" inputmode="numeric" min="0" value="${v.entryFee??0}"></label>
+      <label class="f"><b>Total slots</b><input class="in" id="fSlots" type="number" inputmode="numeric" min="1" value="${v.maxSlots??48}">
+        ${m?`<span class="hint">${m.joinedCount||0} already joined</span>`:''}</label>
+    </div>
+    <div class="grid2">
+      <label class="f"><b>Prize pool</b><input class="in" id="fPrize" type="number" inputmode="numeric" min="0" value="${isNum(v.prizePoolCustom)?v.prizePoolCustom:''}" placeholder="${PRIZE_POOL}">
+        <span class="hint">Blank = ${PRIZE_POOL}</span></label>
+      <label class="f" id="killFieldWrap"><b>Per kill (₹)</b><input class="in" id="fKill" type="number" inputmode="numeric" min="0" value="${isNum(v.perKillCustom)?v.perKillCustom:''}" placeholder="auto">
+        <span class="hint">Blank = entry fee − 2</span></label>
+    </div>
+    <fieldset class="fs"><legend>Room details</legend>
+      <div class="grid2">
+        <label class="f"><b>Room ID</b><input class="in" id="fRoom" value="${esc(sec.roomId||'')}" autocomplete="off"></label>
+        <label class="f"><b>Password</b><input class="in" id="fPass" value="${esc(sec.password||'')}" autocomplete="off"></label>
+      </div>
+      <span class="hint" style="margin:-6px 0 8px">Only players who joined can see these. Leave blank to publish later.</span>
+    </fieldset>
+    <div class="err" id="fErr" role="alert"></div>
+    <button class="btn" id="fGo">${m?'Save changes':'Create match'}</button></div></div>`;
+
+  const syncTypeAndKillFields = () => {
+    const gVal = $('#fGameMode').value;
+    const hideType = isShortMode(gVal);
+    $('#typeFieldWrap').hidden = hideType;
+    const isSurv = !hideType && $('#fType').value === 'survival';
+    $('#killFieldWrap').hidden = hideType || isSurv;
+  };
+  syncTypeAndKillFields();
+  $('#fGameMode').onchange = syncTypeAndKillFields;
+  $('#fType').onchange = syncTypeAndKillFields;
+
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#fGo').onclick=()=>saveMatch(m);
+}
+async function saveMatch(m){
+  const err=$('#fErr'), btn=$('#fGo'); err.textContent='';
+  const int=id=>{ const s=$('#'+id).value.trim(); return s===''?null:Number(s); };
+  const okInt=(n,min)=>Number.isInteger(n)&&n>=min;
+  const title=$('#fTitle').value.trim(), gameMode=$('#fGameMode').value, mode=$('#fMode').value, status=$('#fStatus').value;
+  const hideType = isShortMode(gameMode);
+  const matchType = hideType ? 'none' : $('#fType').value;
+  const isSurvival = !hideType && matchType === 'survival';
+  const start=new Date($('#fStart').value);
+  const fee=int('fFee'), slots=int('fSlots'), prize=int('fPrize'), kill=(hideType || isSurvival) ? null : int('fKill');
+  const roomId=$('#fRoom').value.trim(), password=$('#fPass').value.trim();
+  if(!title){ err.textContent='Give the match a title.'; return; }
+  if(!ADMIN_GAME_MODES.includes(gameMode)){ err.textContent='Select a valid game mode.'; return; }
+  if(!hideType && !MATCH_TYPES[matchType]){ err.textContent='Select a valid match type.'; return; }
+  if(isNaN(start.getTime())){ err.textContent='Pick a start date and time.'; return; }
+  if(!okInt(fee,0)){ err.textContent='Entry fee must be a whole number, 0 or more.'; return; }
+  if(!okInt(slots,1)){ err.textContent='Total slots must be a whole number, 1 or more.'; return; }
+  if(m && slots<(m.joinedCount||0)){ err.textContent=`${m.joinedCount} players already joined, so slots can't go below that.`; return; }
+  if(prize!==null && !okInt(prize,0)){ err.textContent='Prize pool must be a whole number, or blank.'; return; }
+  if(!isSurvival && kill!==null && !okInt(kill,0)){ err.textContent='Per kill must be a whole number, or blank.'; return; }
+
+  const data={title,gameMode,matchType,mode,status,entryFee:fee,maxSlots:slots,startTime:TS.fromDate(start),
+    prizePool:prize??PRIZE_POOL,
+    perKill:isSurvival?0:(kill??Math.max(0,fee-2)),
+    prizePoolCustom:prize===null?(m?FV.delete():null):prize,
+    perKillCustom:(isSurvival||kill===null)?(m?FV.delete():null):kill,
+    updatedAt:FV.serverTimestamp()};
+  if(!m){ delete data.prizePoolCustom; delete data.perKillCustom;
+    if(prize!==null) data.prizePoolCustom=prize;
+    if(!isSurvival && kill!==null) data.perKillCustom=kill;
+    data.joinedCount=0; data.createdAt=FV.serverTimestamp(); }
+  btn.disabled=true; btn.textContent='Saving…';
+  try{
+    const ref = m ? db.doc('matches/'+m.id) : db.collection('matches').doc();
+    const b=db.batch();
+    m ? b.update(ref,data) : b.set(ref,data);
+    b.set(ref.collection('secret').doc('room'),{roomId,password});
+    await b.commit();
+    closeModal(); toast(m?'Match updated.':'Match created.');
+  }catch(e){
+    err.textContent = e.code==='permission-denied' ? 'Your account is not allowed to change matches.' : (e.message||'Could not save. Try again.');
+    btn.disabled=false; btn.textContent=m?'Save changes':'Create match';
+  }
+}
+function openDeleteMatch(id){
+  const m=S.matches.find(x=>x.id===id); if(!m) return;
+  const n=m.joinedCount||0;
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Delete match">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Delete match?</h3>
+    <p style="color:var(--mute)"><b style="color:var(--ink)">${esc(m.title||'Custom room')}</b> · ${esc(gameModeOf(m))} · ${esc(matchTypeLabel(m))} · ${esc(m.mode||'Solo')} · ${fmtTime(m.startTime)}<br>
+      This removes it from every player's Matches and My matches lists. It can't be undone.</p>
+    ${n?`<label class="chk"><input type="checkbox" id="dRefund" checked><span>Refund the entry fee to the ${n} player${n===1?'':'s'} who joined. Coins go back to their wallets with a "Refund" entry in their history.</span></label>`:''}
+    <div class="err" id="xErr" role="alert"></div>
+    <button class="btn danger" id="xGo">Delete match</button>
+    <button class="btn ghost" id="xNo" style="margin-top:10px">Keep it</button></div></div>`;
+  $('#mx').onclick=$('#xNo').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#xGo').onclick=()=>deleteMatch(m, !!($('#dRefund')&&$('#dRefund').checked));
+}
+async function deleteMatch(m,refund){
+  const btn=$('#xGo'), err=$('#xErr'); err.textContent='';
+  btn.disabled=true; btn.textContent='Deleting…';
+  const ref=db.doc('matches/'+m.id), ops=[];
+  try{
+    let refunded=0;
+    if(refund){
+      const ps=await ref.collection('participants').get();
+      ps.docs.forEach(p=>{
+        const amt=isNum(p.data().paid)?p.data().paid:(m.entryFee||0); if(amt<=0) return;
+        ops.push(b=>b.update(db.doc('users/'+p.id),{wallet:FV.increment(amt)}));
+        ops.push(b=>b.set(db.collection(`users/${p.id}/transactions`).doc(),
+          {type:'refund',amount:amt,note:'Refund: '+(m.title||'match')+' removed',matchId:m.id,createdAt:FV.serverTimestamp()}));
+        refunded++;
+      });
+    }
+    ops.push(b=>b.delete(ref.collection('secret').doc('room')));
+    ops.push(b=>b.delete(ref));   // last, so a failed refund never leaves the match gone
+    for(let i=0;i<ops.length;i+=400){
+      const b=db.batch(); ops.slice(i,i+400).forEach(f=>f(b)); await b.commit();
+    }
+    closeModal(); toast(refunded?`Match deleted. ${refunded} player${refunded===1?'':'s'} refunded.`:'Match deleted.');
+  }catch(e){
+    err.textContent = e.code==='permission-denied' ? 'Your account is not allowed to delete matches.' : (e.message||'Could not delete. Try again.');
+    btn.disabled=false; btn.textContent='Delete match';
+  }
+}
+async function seedMatches(){
+  const now=Date.now(), h=3600e3, b=db.batch();
+  [
+    ['Clash Squad Showdown','Clash Squad','none','Squad',25,1500,8],
+    ['1v1 Lone Wolf Duel','Lone Wolf','none','Solo',15,500,2],
+    ['Clash Squad Rush','Clash Squad','none','Squad',10,800,8],
+    ['Lone Wolf Masters','Lone Wolf','none','Duo',20,1000,4]
+  ].forEach((x,i)=>{
+    const r=db.collection('matches').doc();
+    const hasType = showMatchTypeFor({gameMode:x[1]});
+    const isSurv = hasType && x[2]==='survival';
+    const docData = {
+      title:x[0],
+      gameMode:x[1],
+      matchType:x[2],
+      mode:x[3],
+      entryFee:x[4],
+      prizePool:x[5],
+      prizePoolCustom:x[5],
+      maxSlots:x[6],
+      joinedCount:0,
+      status:'upcoming',
+      startTime:TS.fromMillis(now+(i+1)*2*h)
+    };
+    if(hasType) docData.perKill = isSurv ? 0 : Math.max(0,x[4]-2);
+    b.set(r,docData);
+    b.set(r.collection('secret').doc('room'),{roomId:String(10000000+Math.floor(Math.random()*89999999)),password:String(1000+Math.floor(Math.random()*8999))});
+  });
+  try{ await b.commit(); toast('Demo matches added.'); }catch(e){ toast(e.message); }
+}
+
+/*
+=====================================================================
+ FIRESTORE RULES  (paste into Firebase console -> Firestore -> Rules)
+=====================================================================
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin()  { return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // new accounts start at 0 coins and can't self-promote
+      allow create: if request.auth.uid == uid && request.resource.data.wallet == 0 && request.resource.data.isAdmin == false;
+      // wallet may only go DOWN from the client (joining a match); admins may credit
+      allow update: if request.auth.uid == uid
+                    && request.resource.data.isAdmin == resource.data.isAdmin
+                    && request.resource.data.wallet <= resource.data.wallet
+                    && request.resource.data.wallet >= 0
+                    || isAdmin();
+      match /joined/{mid}        { allow read: if request.auth.uid == uid; allow create: if request.auth.uid == uid; }
+      match /transactions/{tid}  { allow read: if request.auth.uid == uid; allow create: if request.auth.uid == uid || isAdmin(); }
+    }
+
+    match /matches/{mid} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      // players may only bump joinedCount by 1
+      allow update: if isAdmin() || (signedIn()
+        && resource.data.status == 'upcoming'
+        && request.resource.data.joinedCount == resource.data.joinedCount + 1
+        && request.resource.data.joinedCount <= resource.data.maxSlots);
+      match /participants/{uid} { allow read: if signedIn(); allow create: if request.auth.uid == uid; }
+      // Room ID + password: only readable by players who booked a slot
+      match /secret/{doc} {
+        allow read: if isAdmin() || exists(/databases/$(database)/documents/matches/$(mid)/participants/$(request.auth.uid));
+        allow write: if isAdmin();
+      }
+    }
+
+    match /deposits/{utr} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.status == 'pending' && request.resource.data.amount >= 10;
+      allow update: if isAdmin();
+    }
+
+    match /config/{doc} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /withdrawals/{wid} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.status == 'pending' && request.resource.data.amount >= 1;
+      allow update: if isAdmin();
+    }
+  }
+}
+=====================================================================
+ NOTE: these rules make cheating hard but not impossible (a client can
+ still under-pay by editing code). For real-money use, move joinMatch and
+ deposit approval into Cloud Functions and set users/matches writes to
+ server-only.
+=====================================================================
+*/
+</script>
+</body>
+</html>
