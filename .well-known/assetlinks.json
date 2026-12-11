@@ -2,7 +2,7 @@
       "relation": ["delegate_permission/common.handle_all_urls"],
       "target": {
         "namespace": "android_app",
-        "package_name": "app.netlify.sgesports.twa",
-        "sha256_cert_fingerprints": ["51:19:31:B1:2F:1F:97:B1:5A:B9:FD:67:6F:24:B9:C8:01:96:F3:2F:9E:2E:BB:A2:5C:20:BC:DE:5B:52:E2:EE"]
+        "package_name": "io.github.rishujaat69.twa",
+        "sha256_cert_fingerprints": ["67:07:F4:4F:88:01:E1:51:57:4C:8B:52:9B:33:7C:8D:C1:DA:97:4F:5B:22:F0:EA:4E:14:68:A7:DC:AF:01:C3"]
       }
     }]
