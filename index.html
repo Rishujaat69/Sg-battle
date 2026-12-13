@@ -45,13 +45,24 @@ input,select{font:inherit;color:var(--ink)}
 #app{max-width:480px;margin:0 auto;min-height:100%;position:relative}
 
 /* ---------- Auth ---------- */
-.auth{padding:calc(var(--safe-t) + 48px) 22px 40px}
-.auth h1{font-size:54px;line-height:.92;font-weight:700;text-transform:uppercase}
+.auth{padding:calc(var(--safe-t) + 20px) 22px 40px;position:relative;min-height:100%}
+.auth-corner{display:flex;justify-content:flex-end;gap:6px;margin-bottom:10px}
+.auth-corner-btn{padding:5px 10px;border:1px solid var(--line);background:var(--panel);color:var(--mute);
+  font-family:'Barlow Condensed',sans-serif;font-size:13px;font-weight:600;letter-spacing:.03em;border-radius:2px}
+.auth-corner-btn.on{background:var(--flame);color:var(--btn-ink,#ffffff);border-color:var(--flame)}
+.auth-form-panel{background:var(--panel);border:1px solid var(--line);padding:16px;margin-top:22px}
+.auth h1{font-size:50px;line-height:.92;font-weight:700;text-transform:uppercase}
 .auth h1 span{color:var(--flame)}
-.auth p.sub{color:var(--mute);margin:12px 0 28px;max-width:30ch}
-.seg{display:flex;border:1px solid var(--line);margin-bottom:18px}
-.seg button{flex:1;padding:11px;font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:600;color:var(--mute)}
-.seg button.on{background:var(--flame);color:var(--btn-ink,#ffffff)}
+.auth p.sub{color:var(--mute);margin:10px 0 18px;max-width:32ch}
+.apk-hero{background:var(--panel);border:1px solid var(--line);padding:24px 18px;margin:18px 0 10px;text-align:center;
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px))}
+.apk-hero b{font-family:'Barlow Condensed',sans-serif;font-size:28px;font-weight:700;display:block;line-height:1.05;text-transform:uppercase}
+.apk-hero small{color:var(--mute);font-size:14px;display:block;margin:8px auto 18px;max-width:30ch}
+.apk-cta-btn{display:flex;align-items:center;justify-content:center;width:100%;padding:18px 20px;
+  background:var(--flame);color:var(--btn-ink,#ffffff);font-family:'Barlow Condensed',sans-serif;
+  font-size:25px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;text-decoration:none;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.apk-cta-btn:active{background:var(--flame-d)}
 label.f{display:block;margin-bottom:14px}
 label.f b{display:block;font-weight:500;font-size:13px;color:var(--mute);margin-bottom:5px}
 .in{width:100%;background:var(--panel);border:1px solid var(--line);padding:13px 14px;border-radius:0}
@@ -175,6 +186,8 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:34px;
 .spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--flame);border-radius:50%;animation:r .8s linear infinite;margin:40px auto}
 @keyframes r{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.sheet,.spin{animation:none}}
+
+html.is-installed-app .web-only-apk{display:none!important}
 </style>
 </head>
 <body>
@@ -183,20 +196,27 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:34px;
 
   <!-- AUTH -->
   <section class="auth" id="auth" hidden>
+    <div class="auth-corner" role="tablist" aria-label="Account access">
+      <button type="button" class="auth-corner-btn" data-mode="login" role="tab">Log in</button>
+      <button type="button" class="auth-corner-btn" data-mode="signup" role="tab">Sign up</button>
+    </div>
     <h1>SG<br><span>Battle</span></h1>
     <p class="sub">Join custom rooms, win coins, and cash out your booyah.</p>
-    <div class="seg" role="tablist">
-      <button class="on" data-mode="login" role="tab">Log in</button>
-      <button class="mode-btn" data-mode="signup" role="tab">Sign up</button>
+    <div class="apk-hero web-only-apk" id="authApkBox">
+      <b>SG Battle Android APK</b>
+      <small>Download and install the app directly on your Android phone.</small>
+      <a class="apk-cta-btn" id="authApkLink" href="https://github.com/Rishujaat69/Sg-battle/releases/latest/download/SG.Battle.apk" download>Download APK</a>
     </div>
-    <div id="signupOnly" hidden>
-      <label class="f"><b>Your name</b><input class="in" id="aName" autocomplete="name"></label>
-      <label class="f"><b>Free Fire in-game name</b><input class="in" id="aIgn"></label>
+    <div class="auth-form-panel" id="authFormPanel" hidden>
+      <div id="signupOnly" hidden>
+        <label class="f"><b>Your name</b><input class="in" id="aName" autocomplete="name"></label>
+        <label class="f"><b>Free Fire in-game name</b><input class="in" id="aIgn"></label>
+      </div>
+      <label class="f"><b>Email</b><input class="in" id="aEmail" type="email" autocomplete="email" inputmode="email"></label>
+      <label class="f"><b>Password (6+ characters)</b><input class="in" id="aPass" type="password" autocomplete="current-password"></label>
+      <div class="err" id="aErr" role="alert"></div>
+      <button class="btn" id="aGo">Log in</button>
     </div>
-    <label class="f"><b>Email</b><input class="in" id="aEmail" type="email" autocomplete="email" inputmode="email"></label>
-    <label class="f"><b>Password (6+ characters)</b><input class="in" id="aPass" type="password" autocomplete="current-password"></label>
-    <div class="err" id="aErr" role="alert"></div>
-    <button class="btn" id="aGo">Log in</button>
   </section>
 
   <!-- MAIN -->
@@ -239,6 +259,7 @@ const UPI_ID = "yourname@upi";   // where players send money (1 coin = ₹1)
 const MIN_DEPOSIT = 10;
 const MIN_WITHDRAWAL = 50;
 const PRIZE_POOL = 1000;            // default prize pool
+const APK_DOWNLOAD_URL = "https://github.com/Rishujaat69/Sg-battle/releases/latest/download/SG.Battle.apk"; // APK download URL (shown in browser only)
 // per kill defaults to entry fee - 2 for Per Kill matches (admins can set a custom amount per match)
 const MODES = ['Solo','Duo','Squad'];
 const GAME_MODES = ['Clash Squad','Lone Wolf'];
@@ -328,6 +349,39 @@ const S = { user:null, profile:null, matches:[], joined:new Set(), secrets:{}, f
             txns:[], deposits:[], withdrawals:[], pending:[], pendingWithdrawals:[], appConfig:structuredClone(DEFAULT_APP_CONFIG), unsub:[] };
 
 /* ---------- helpers ---------- */
+function isRunningAsApp(){
+  try{
+    if(window.navigator && window.navigator.standalone === true) return true;
+    if(document.referrer && document.referrer.startsWith('android-app://')) return true;
+    if(window.matchMedia){
+      if(window.matchMedia('(display-mode: standalone)').matches) return true;
+      if(window.matchMedia('(display-mode: fullscreen)').matches) return true;
+      if(window.matchMedia('(display-mode: minimal-ui)').matches) return true;
+    }
+  }catch(e){}
+  return false;
+}
+function syncAppDownloadVisibility(){
+  const inApp = isRunningAsApp();
+  document.documentElement.classList.toggle('is-installed-app', inApp);
+  const authBox = $('#authApkBox');
+  const authLink = $('#authApkLink');
+  if(authLink && typeof APK_DOWNLOAD_URL === 'string' && APK_DOWNLOAD_URL){
+    authLink.setAttribute('href', APK_DOWNLOAD_URL);
+  }
+  if(authBox){
+    authBox.hidden = inApp || !APK_DOWNLOAD_URL;
+  }
+}
+syncAppDownloadVisibility();
+try{
+  if(window.matchMedia){
+    ['standalone','fullscreen','minimal-ui'].forEach(mode=>{
+      const mq = window.matchMedia(`(display-mode: ${mode})`);
+      if(mq && mq.addEventListener) mq.addEventListener('change', syncAppDownloadVisibility);
+    });
+  }
+}catch(e){}
 function toast(msg){
   const t=$('#toast'); t.textContent=msg; t.hidden=false;
   clearTimeout(toast._t); toast._t=setTimeout(()=>t.hidden=true,2800);
@@ -372,14 +426,24 @@ function friendly(e){
 }
 
 /* ---------- Auth UI ---------- */
-let authMode='login';
-document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
-  authMode=b.dataset.mode;
-  document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
+let authMode=null;
+document.querySelectorAll('.auth-corner-btn').forEach(b=>b.onclick=()=>{
+  const clickedMode = b.dataset.mode;
+  const alreadyOpen = !$('#authFormPanel').hidden && authMode === clickedMode;
+  if(alreadyOpen){
+    $('#authFormPanel').hidden = true;
+    document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.remove('on'));
+    $('#aErr').textContent='';
+    return;
+  }
+  authMode = clickedMode;
+  $('#authFormPanel').hidden = false;
+  document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.toggle('on',x===b));
   $('#signupOnly').hidden = authMode!=='signup';
   $('#aGo').textContent = authMode==='signup' ? 'Create account' : 'Log in';
   $('#aPass').autocomplete = authMode==='signup' ? 'new-password' : 'current-password';
   $('#aErr').textContent='';
+  setTimeout(()=>{ $('#aName:not([hidden])')?.focus() || $('#aEmail')?.focus(); }, 20);
 });
 $('#aGo').onclick = async () => {
   const btn=$('#aGo'), err=$('#aErr'); err.textContent='';
@@ -431,7 +495,7 @@ auth.onAuthStateChanged(user=>{
   S.unsub.forEach(u=>u()); S.unsub=[];
   S.user=user; S.profile=null; S.joined=new Set(); S.secrets={}; S.matches=[]; S.txns=[]; S.deposits=[]; S.withdrawals=[]; S.pending=[]; S.pendingWithdrawals=[];
   $('#loading').hidden=true;
-  if(!user){ S.tab='matches'; $('#auth').hidden=false; $('#main').hidden=true; return; }
+  if(!user){ S.tab='matches'; authMode=null; $('#authFormPanel').hidden=true; document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.remove('on')); $('#auth').hidden=false; $('#main').hidden=true; return; }
   $('#auth').hidden=true; $('#main').hidden=false;
   const uid=user.uid;
   const onErr=e=>toast('Sync problem: '+(e.code||e.message));
@@ -498,6 +562,7 @@ $('#chip').onclick=()=>openWallet();
 
 /* ---------- Render ---------- */
 function render(){
+  syncAppDownloadVisibility();
   if(!S.user) return;
   syncAdmin();
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
@@ -610,6 +675,12 @@ function accountSection(){
   const name = S.profile?.name || 'Player';
   const ign = S.profile?.ign ? `IGN: ${esc(S.profile.ign)} · ` : '';
   const email = S.user?.email ? esc(S.user.email) : '';
+  const apkHtml = (!isRunningAsApp() && typeof APK_DOWNLOAD_URL === 'string' && APK_DOWNLOAD_URL)
+    ? `<div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div><b style="font-size:17px">Android APK</b><small>Install the app on your device</small></div>
+        <a class="btn ghost sm" href="${esc(APK_DOWNLOAD_URL)}" download style="text-decoration:none;border:1px solid var(--line)">Download APK</a>
+      </div>`
+    : '';
   return `<div class="acct-box">
     <div class="acct-hd">
       <div>
@@ -617,7 +688,7 @@ function accountSection(){
         <small>${ign}${email}</small>
       </div>
       <button class="btn danger sm" data-act="signout">Sign out</button>
-    </div>
+    </div>${apkHtml}
   </div>`;
 }
 
@@ -925,7 +996,7 @@ async function submitWithdrawal(){
     await db.runTransaction(async tx=>{
       const u=await tx.get(userRef);
       const wallet=(u.data()||{}).wallet||0;
-      if(amount < minW) throw new Error(`Minimum withdrawal amount is ${MIN_WITHDRAWAL} coins.`);
+      if(amount < minW) throw new Error(`Minimum withdrawal amount is ${minW} coins.`);
       if(wallet < amount) throw new Error('Insufficient balance.');
       tx.update(userRef,{wallet:wallet-amount});
       tx.set(wRef,{uid,name:S.profile?.name||'',upiId,amount,status:'pending',createdAt:FV.serverTimestamp()});
