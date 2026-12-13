@@ -188,6 +188,18 @@ select.in{appearance:none;-webkit-appearance:none;padding-right:34px;
 @media (prefers-reduced-motion:reduce){.sheet,.spin{animation:none}}
 
 html.is-installed-app .web-only-apk{display:none!important}
+
+/* ---------- In-app login screen: centered title + big Log in / Sign up buttons ---------- */
+html.is-installed-app .auth{display:flex;flex-direction:column;justify-content:center;min-height:100vh;min-height:100dvh;
+  padding-bottom:calc(var(--safe-b) + 40px)}
+html.is-installed-app .auth h1{order:1;text-align:center;font-size:64px}
+html.is-installed-app .auth p.sub{order:2;text-align:center;margin:12px auto 26px}
+html.is-installed-app .auth-corner{order:3;flex-direction:column;gap:12px;margin:0}
+html.is-installed-app .auth-corner-btn{width:100%;padding:16px 20px;font-size:24px;font-weight:700;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--ink);border:1px solid var(--flame);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+html.is-installed-app .auth-corner-btn.on{background:var(--flame);color:var(--btn-ink,#ffffff)}
+html.is-installed-app .auth-form-panel{order:4}
 </style>
 </head>
 <body>
