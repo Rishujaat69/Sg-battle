@@ -6,8 +6,8 @@
   "scope": "/Sg-battle/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1a1a1a",
-  "theme_color": "#1a1a1a",
+  "background_color": "#0f0d18",
+  "theme_color": "#0f0d18",
   "icons": [
     {
       "src": "icon-192.png",
