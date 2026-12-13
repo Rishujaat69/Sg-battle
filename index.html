@@ -358,6 +358,9 @@ function isRunningAsApp(){
       if(window.matchMedia('(display-mode: fullscreen)').matches) return true;
       if(window.matchMedia('(display-mode: minimal-ui)').matches) return true;
     }
+    const ua = navigator.userAgent || '';
+    if(/\bwv\b|Android.*Version\/[\d.]+.*Chrome\/[\d.]+ Mobile/i.test(ua)) return true;
+    if(new URLSearchParams(window.location.search).get('app') === '1') return true;
   }catch(e){}
   return false;
 }
