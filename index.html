@@ -202,7 +202,7 @@ html.is-installed-app .web-only-apk{display:none!important}
     </div>
     <h1>SG<br><span>Battle</span></h1>
     <p class="sub">Join custom rooms, win coins, and cash out your booyah.</p>
-    <div class="apk-hero web-only-apk" id="authApkBox">
+    <div class="apk-hero web-only-apk" id="authApkBox" hidden>
       <b>SG Battle Android APK</b>
       <small>Download and install the app directly on your Android phone.</small>
       <a class="apk-cta-btn" id="authApkLink" href="https://github.com/Rishujaat69/Sg-battle/releases/latest/download/SG.Battle.apk" download>Download APK</a>
@@ -351,16 +351,35 @@ const S = { user:null, profile:null, matches:[], joined:new Set(), secrets:{}, f
 /* ---------- helpers ---------- */
 function isRunningAsApp(){
   try{
-    if(window.navigator && window.navigator.standalone === true) return true;
-    if(document.referrer && document.referrer.startsWith('android-app://')) return true;
+    const qs = new URLSearchParams(window.location.search);
+    if(qs.get('app') === '1' || window.location.hash === '#app') {
+      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+      return true;
+    }
+    try{
+      if(localStorage.getItem('sg_in_app') === '1') return true;
+    }catch(e){}
+    if(window.navigator && window.navigator.standalone === true) {
+      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+      return true;
+    }
+    if(document.referrer && document.referrer.startsWith('android-app://')) {
+      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+      return true;
+    }
     if(window.matchMedia){
-      if(window.matchMedia('(display-mode: standalone)').matches) return true;
-      if(window.matchMedia('(display-mode: fullscreen)').matches) return true;
-      if(window.matchMedia('(display-mode: minimal-ui)').matches) return true;
+      if(window.matchMedia('(display-mode: standalone)').matches ||
+         window.matchMedia('(display-mode: fullscreen)').matches ||
+         window.matchMedia('(display-mode: minimal-ui)').matches) {
+        try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+        return true;
+      }
     }
     const ua = navigator.userAgent || '';
-    if(/\bwv\b|Android.*Version\/[\d.]+.*Chrome\/[\d.]+ Mobile/i.test(ua)) return true;
-    if(new URLSearchParams(window.location.search).get('app') === '1') return true;
+    if(/wv|Android.*Version\/[\d.]+.*Chrome\/[\d.]+ Mobile/i.test(ua)) {
+      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+      return true;
+    }
   }catch(e){}
   return false;
 }
@@ -373,7 +392,9 @@ function syncAppDownloadVisibility(){
     authLink.setAttribute('href', APK_DOWNLOAD_URL);
   }
   if(authBox){
-    authBox.hidden = inApp || !APK_DOWNLOAD_URL;
+    const shouldHide = inApp || !APK_DOWNLOAD_URL;
+    authBox.hidden = shouldHide;
+    authBox.style.display = shouldHide ? 'none' : '';
   }
 }
 syncAppDownloadVisibility();
@@ -498,7 +519,7 @@ auth.onAuthStateChanged(user=>{
   S.unsub.forEach(u=>u()); S.unsub=[];
   S.user=user; S.profile=null; S.joined=new Set(); S.secrets={}; S.matches=[]; S.txns=[]; S.deposits=[]; S.withdrawals=[]; S.pending=[]; S.pendingWithdrawals=[];
   $('#loading').hidden=true;
-  if(!user){ S.tab='matches'; authMode=null; $('#authFormPanel').hidden=true; document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.remove('on')); $('#auth').hidden=false; $('#main').hidden=true; return; }
+  if(!user){ S.tab='matches'; authMode=null; $('#authFormPanel').hidden=true; document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.remove('on')); $('#auth').hidden=false; $('#main').hidden=true; syncAppDownloadVisibility(); return; }
   $('#auth').hidden=true; $('#main').hidden=false;
   const uid=user.uid;
   const onErr=e=>toast('Sync problem: '+(e.code||e.message));
@@ -679,7 +700,7 @@ function accountSection(){
   const ign = S.profile?.ign ? `IGN: ${esc(S.profile.ign)} · ` : '';
   const email = S.user?.email ? esc(S.user.email) : '';
   const apkHtml = (!isRunningAsApp() && typeof APK_DOWNLOAD_URL === 'string' && APK_DOWNLOAD_URL)
-    ? `<div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px">
+    ? `<div class="web-only-apk" style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px">
         <div><b style="font-size:17px">Android APK</b><small>Install the app on your device</small></div>
         <a class="btn ghost sm" href="${esc(APK_DOWNLOAD_URL)}" download style="text-decoration:none;border:1px solid var(--line)">Download APK</a>
       </div>`
