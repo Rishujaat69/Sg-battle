@@ -274,6 +274,8 @@ const PRIZE_POOL = 1000;            // default prize pool
 const APK_DOWNLOAD_URL = "https://github.com/Rishujaat69/Sg-battle/releases/latest/download/SG-Battle.1.apk"; // APK download URL (shown in browser only)
 // per kill defaults to entry fee - 2 for Per Kill matches (admins can set a custom amount per match)
 const MODES = ['Solo','Duo','Squad'];
+// how many slots one player may book in a single match (change the numbers if you want more)
+const MAX_SLOTS_PER_BOOKING = { Solo:1, Duo:2, Squad:4 };
 const GAME_MODES = ['Clash Squad','Lone Wolf'];
 const ADMIN_GAME_MODES = ['Clash Squad','Lone Wolf','Battle Royale'];
 const MATCH_TYPES = {
@@ -357,7 +359,7 @@ const FV = firebase.firestore.FieldValue, TS = firebase.firestore.Timestamp;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const S = { user:null, profile:null, matches:[], joined:new Set(), secrets:{}, filter:'All', gameFilter:'All', typeFilter:'All', tab:'matches',
+const S = { user:null, profile:null, matches:[], joined:new Set(), slotsBy:{}, secrets:{}, filter:'All', gameFilter:'All', typeFilter:'All', tab:'matches',
             txns:[], deposits:[], withdrawals:[], pending:[], pendingWithdrawals:[], appConfig:structuredClone(DEFAULT_APP_CONFIG), unsub:[] };
 
 /* ---------- helpers ---------- */
@@ -533,7 +535,7 @@ function openSignOutModal(){
 /* ---------- Session ---------- */
 auth.onAuthStateChanged(user=>{
   S.unsub.forEach(u=>u()); S.unsub=[];
-  S.user=user; S.profile=null; S.joined=new Set(); S.secrets={}; S.matches=[]; S.txns=[]; S.deposits=[]; S.withdrawals=[]; S.pending=[]; S.pendingWithdrawals=[];
+  S.user=user; S.profile=null; S.joined=new Set(); S.slotsBy={}; S.secrets={}; S.matches=[]; S.txns=[]; S.deposits=[]; S.withdrawals=[]; S.pending=[]; S.pendingWithdrawals=[];
   $('#loading').hidden=true;
   if(!user){ S.tab='matches'; authMode=null; $('#authFormPanel').hidden=true; document.querySelectorAll('.auth-corner-btn').forEach(x=>x.classList.remove('on')); $('#auth').hidden=false; $('#main').hidden=true; syncAppDownloadVisibility(); return; }
   $('#auth').hidden=true; $('#main').hidden=false;
@@ -556,6 +558,7 @@ auth.onAuthStateChanged(user=>{
   },onErr));
   S.unsub.push(db.collection('users/'+uid+'/joined').onSnapshot(s=>{
     S.joined=new Set(s.docs.map(d=>d.id));
+    S.slotsBy={}; s.docs.forEach(d=>{ S.slotsBy[d.id]=d.data().slots||1; });
     S.joined.forEach(id=>{ if(!S.secrets[id]) loadSecret(id); });
     render();
   },onErr));
@@ -641,7 +644,7 @@ function matchCard(m){
     room=`<div class="room locked">Room ID and password unlock after you join.</div>`;
   }
   let action;
-  if(joined) action=`<span class="tag ok">You're in · slot booked</span>`;
+  if(joined){ const ns=S.slotsBy[m.id]||1; action=`<span class="tag ok">You're in · ${ns>1?ns+' slots':'slot'} booked</span>`; }
   else if(started) action=`<span class="tag bad">${({live:'Match is live',completed:'Match finished',cancelled:'Match cancelled'})[m.status]||'Registration closed'}</span>`;
   else if(full) action=`<span class="tag bad">Match full</span>`;
   else action=`<button class="btn" data-join="${m.id}">Join for ${m.entryFee||0} coins</button>`;
@@ -769,7 +772,7 @@ function adminView(){
       <small>${modeLine} · ${fmtTime(m.startTime)}</small>
       <small>Entry ${m.entryFee||0} · ${rewardInfo} · ${m.joinedCount||0}/${m.maxSlots||0} joined</small></div>
       <span class="tag ${st==='upcoming'?'ok':st==='live'?'k':st==='cancelled'?'bad':'m'}">${esc(STATUSES[st]||st)}</span></div>
-      <div class="acts"><button class="tag k" data-edit="${m.id}">Edit</button><button class="tag bad" data-del="${m.id}">Delete</button></div></div>`;
+      <div class="acts"><button class="tag ok" data-players="${m.id}">Players (${m.joinedCount||0})</button><button class="tag k" data-edit="${m.id}">Edit</button><button class="tag bad" data-del="${m.id}">Delete</button></div></div>`;
   }).join('');
   return `<h2 class="h-title cond">Admin</h2>
     <div class="sec-hd"><h3 class="cond">Matches (${S.matches.length})</h3><button class="btn sm" data-act="newMatch">+ New match</button></div>
@@ -864,7 +867,7 @@ document.addEventListener('click', async e => {
 
 /* ---------- Click delegation ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-filter],[data-gamefilter],[data-typefilter],[data-join],[data-act],[data-approve],[data-reject],[data-wapprove],[data-wreject],[data-edit],[data-del]'); if(!t) return;
+  const t=e.target.closest('[data-filter],[data-gamefilter],[data-typefilter],[data-join],[data-act],[data-approve],[data-reject],[data-wapprove],[data-wreject],[data-edit],[data-del],[data-players]'); if(!t) return;
   if(t.dataset.filter){S.filter=t.dataset.filter;render();}
   else if(t.dataset.gamefilter){S.gameFilter=t.dataset.gamefilter;render();}
   else if(t.dataset.typefilter){S.typeFilter=t.dataset.typefilter;render();}
@@ -874,6 +877,7 @@ document.addEventListener('click',e=>{
   else if(t.dataset.act==='signout') openSignOutModal();
   else if(t.dataset.act==='seed') seedMatches();
   else if(t.dataset.act==='newMatch') openMatchForm(null);
+  else if(t.dataset.players) openPlayers(t.dataset.players);
   else if(t.dataset.edit) openMatchForm(t.dataset.edit);
   else if(t.dataset.del) openDeleteMatch(t.dataset.del);
   else if(t.dataset.approve) reviewDeposit(t.dataset.approve,true);
@@ -882,14 +886,21 @@ document.addEventListener('click',e=>{
   else if(t.dataset.wreject) reviewWithdrawal(t.dataset.wreject,false);
 });
 
-/* ---------- Join match (atomic) ---------- */
-async function joinMatch(matchId,btn){
+/* ---------- Join match (atomic, 1 or more slots) ---------- */
+function joinMatch(matchId,btn){
   const m=S.matches.find(x=>x.id===matchId); if(!m) return;
+  const left=Math.max(0,(m.maxSlots||0)-(m.joinedCount||0));
+  const cap=Math.min(MAX_SLOTS_PER_BOOKING[m.mode||'Solo']||1, left);
+  if(cap>1){ openSlotsModal(m,cap); return; }
   const fee=m.entryFee||0;
   if(bal()<fee){ toast(`You need ${fee-bal()} more coins.`); openWallet(fee-bal()); return; }
   if(!confirm(`Join "${m.title}" (${gameModeOf(m)} · ${matchTypeLabel(m)}) for ${fee} coins?`)) return;
   btn.disabled=true; btn.textContent='Booking…';
-  const uid=S.user.uid;
+  bookSlots(m,[S.profile?.ign||'']);
+}
+
+async function bookSlots(m,igns){
+  const n=igns.length, uid=S.user.uid, matchId=m.id;
   const userRef=db.doc('users/'+uid), matchRef=db.doc('matches/'+matchId),
         joinRef=db.doc(`users/${uid}/joined/${matchId}`), partRef=db.doc(`matches/${matchId}/participants/${uid}`),
         txRef=db.collection(`users/${uid}/transactions`).doc();
@@ -898,19 +909,109 @@ async function joinMatch(matchId,btn){
       const [u,mt,j]=await Promise.all([tx.get(userRef),tx.get(matchRef),tx.get(joinRef)]);
       if(!mt.exists) throw new Error('This match no longer exists.');
       if(j.exists) throw new Error('You already joined this match.');
-      const md=mt.data(), cost=md.entryFee||0, wallet=(u.data()||{}).wallet||0;
+      const md=mt.data(), cost=(md.entryFee||0)*n, wallet=(u.data()||{}).wallet||0;
+      const left=(md.maxSlots||0)-(md.joinedCount||0);
       if(md.status && md.status!=='upcoming') throw new Error('Registration is closed.');
-      if((md.joinedCount||0)>=(md.maxSlots||0)) throw new Error('Match is full.');
+      if(left<=0) throw new Error('Match is full.');
+      if(n>left) throw new Error(`Only ${left} slot${left>1?'s':''} left.`);
+      if(n>(MAX_SLOTS_PER_BOOKING[md.mode||'Solo']||1)) throw new Error('Too many slots for this mode.');
       if(wallet<cost) throw new Error('Not enough coins.');
       tx.update(userRef,{wallet:wallet-cost});
-      tx.update(matchRef,{joinedCount:(md.joinedCount||0)+1});
-      tx.set(partRef,{uid,name:(u.data()||{}).name||'',ign:(u.data()||{}).ign||'',paid:cost,joinedAt:FV.serverTimestamp()});
-      tx.set(joinRef,{matchId,title:md.title||'',gameMode:gameModeOf(md),matchType:md.matchType||'per_kill',joinedAt:FV.serverTimestamp()});
-      tx.set(txRef,{type:'join',amount:-cost,note:'Joined '+(md.title||'match'),matchId,createdAt:FV.serverTimestamp()});
+      tx.update(matchRef,{joinedCount:(md.joinedCount||0)+n});
+      tx.set(partRef,{uid,name:(u.data()||{}).name||'',ign:igns[0]||'',igns,slots:n,paid:cost,joinedAt:FV.serverTimestamp()});
+      tx.set(joinRef,{matchId,title:md.title||'',slots:n,gameMode:gameModeOf(md),matchType:md.matchType||'per_kill',joinedAt:FV.serverTimestamp()});
+      tx.set(txRef,{type:'join',amount:-cost,note:'Joined '+(md.title||'match')+(n>1?` (${n} slots)`:''),matchId,createdAt:FV.serverTimestamp()});
     });
-    toast('Slot booked. Good luck!');
-  }catch(e){ toast(e.message||'Could not join. Try again.'); }
-  render();
+    toast(n>1?`${n} slots booked. Good luck!`:'Slot booked. Good luck!');
+    render();
+    return true;
+  }catch(e){ toast(e.message||'Could not join. Try again.'); render(); return false; }
+}
+
+// Duo / Squad: choose how many slots, enter an in-game name for each
+function openSlotsModal(m,cap){
+  const fee=m.entryFee||0, mode=m.mode||'Duo';
+  const vals=[S.profile?.ign||''];
+  let n=1;
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Book slots">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Book slots</h3>
+    <p style="color:var(--mute);margin-bottom:14px">${esc(m.title||'Custom room')} · ${esc(mode)} · ${fee} coins per slot</p>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <b>Number of slots</b>
+      <div style="display:flex;align-items:center;gap:14px">
+        <button class="tag k" id="slMinus" aria-label="Fewer slots" style="font-size:24px;padding:2px 16px">−</button>
+        <b class="cond" id="slN" style="font-size:28px;min-width:22px;text-align:center">1</b>
+        <button class="tag k" id="slPlus" aria-label="More slots" style="font-size:24px;padding:2px 16px">+</button>
+      </div>
+    </div>
+    <div id="slFields"></div>
+    <div class="row" style="border-bottom:0"><span>Total</span><b id="slTotal"></b></div>
+    <button class="btn" id="slGo" style="margin-top:6px"></button>
+  </div></div>`;
+  const read=()=>document.querySelectorAll('#slFields input').forEach(el=>{ vals[+el.dataset.i]=el.value; });
+  const draw=()=>{
+    $('#slN').textContent=n;
+    let h='';
+    for(let i=0;i<n;i++){
+      h+=`<label class="f"><b>${i===0?'Your in-game name':'Teammate '+i+' in-game name'}</b><input class="in" maxlength="30" data-i="${i}" value="${esc(vals[i]||'')}" placeholder="${i===0?'Your Free Fire name':'Their Free Fire name'}"></label>`;
+    }
+    $('#slFields').innerHTML=h;
+    const total=fee*n;
+    $('#slTotal').textContent=`${total} coins`;
+    $('#slGo').textContent = bal()<total ? `Add coins (need ${total-bal()} more)` : `Pay ${total} coins & book ${n} slot${n>1?'s':''}`;
+    $('#slMinus').disabled = n<=1; $('#slPlus').disabled = n>=cap;
+  };
+  $('#slMinus').onclick=()=>{ if(n>1){ read(); n--; draw(); } };
+  $('#slPlus').onclick=()=>{ if(n<cap){ read(); n++; draw(); } };
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#slGo').onclick=async()=>{
+    read();
+    const igns=vals.slice(0,n).map(v=>String(v||'').trim());
+    const total=fee*n;
+    if(bal()<total){ closeModal(); toast(`You need ${total-bal()} more coins.`); openWallet(total-bal()); return; }
+    if(igns.some(v=>!v)){ toast('Enter an in-game name for every slot.'); return; }
+    const btn=$('#slGo'); btn.disabled=true; btn.textContent='Booking…';
+    const ok=await bookSlots(m,igns);
+    if(ok) closeModal(); else { btn.disabled=false; draw(); }
+  };
+  draw();
+}
+
+// Admin: see who joined a match (in-game names)
+function copyText(t){
+  try{ if(navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t); }catch(e){}
+  const ta=document.createElement('textarea'); ta.value=t; ta.style.cssText='position:fixed;opacity:0';
+  document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(e){} ta.remove();
+  return Promise.resolve();
+}
+async function openPlayers(matchId){
+  const m=S.matches.find(x=>x.id===matchId)||{};
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Players">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Players</h3>
+    <p style="color:var(--mute)">${esc(m.title||'Match')}</p>
+    <div id="plBody" style="margin-top:12px"><div class="empty" style="padding:20px">Loading…</div></div>
+  </div></div>`;
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  try{
+    const snap=await db.collection(`matches/${matchId}/participants`).orderBy('joinedAt').get();
+    const all=[];
+    snap.docs.forEach(d=>{
+      const p=d.data();
+      const list=Array.isArray(p.igns)&&p.igns.length ? p.igns : [p.ign||'—'];
+      list.forEach((g,i)=>all.push({ign:g,owner:p.name||'',mate:i>0}));
+    });
+    if(!all.length){ $('#plBody').innerHTML='<div class="empty" style="padding:20px">No one has joined yet.</div>'; return; }
+    $('#plBody').innerHTML=`<p class="hint" style="margin-bottom:6px">${all.length} player${all.length>1?'s':''} joined</p>`
+      +all.map((a,i)=>`<div class="row"><span><b>${i+1}. ${esc(a.ign)}</b></span><small style="color:var(--mute)">${a.mate?'teammate of ':'booked by '}${esc(a.owner)}</small></div>`).join('')
+      +`<button class="btn ghost" id="plCopy" style="margin-top:14px">Copy all names</button>`;
+    $('#plCopy').onclick=()=>copyText(all.map(a=>a.ign).join('\n')).then(()=>toast('Names copied.'));
+  }catch(e){
+    $('#plBody').innerHTML=`<div class="empty" style="padding:20px">${esc(e.message||'Could not load players.')}</div>`;
+  }
 }
 
 /* ---------- Wallet / Deposit modal ---------- */
@@ -1292,10 +1393,12 @@ service cloud.firestore {
     match /matches/{mid} {
       allow read: if signedIn();
       allow create, delete: if isAdmin();
-      // players may only bump joinedCount by 1
+      // players may only raise joinedCount (by 1 to 4 slots) and nothing else
       allow update: if isAdmin() || (signedIn()
         && resource.data.status == 'upcoming'
-        && request.resource.data.joinedCount == resource.data.joinedCount + 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedCount'])
+        && request.resource.data.joinedCount > resource.data.joinedCount
+        && request.resource.data.joinedCount <= resource.data.joinedCount + 4
         && request.resource.data.joinedCount <= resource.data.maxSlots);
       match /participants/{uid} { allow read: if signedIn(); allow create: if request.auth.uid == uid; }
       // Room ID + password: only readable by players who booked a slot
