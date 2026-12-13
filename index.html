@@ -630,7 +630,7 @@ function matchCard(m){
       </div>
     </div>
     ${prizeBlock}
-    <div class="meta"><div><small>Entry fee</small><b>${m.entryFee||0} coins</b></div><div><small>Slots left</small><b>${left} / ${max}</b></div></div>
+    <div class="meta"><div><small>Entry fee</small><b>${m.entryFee||0} coins</b></div><div><small>Slots left</small><b>${left}</b></div></div>
     ${showSlotsBar ? `<div class="bar"><i style="width:${max?Math.min(100,taken/max*100):0}%"></i></div>` : ''}
     <div class="ft">${room}${action}</div></article>`;
 }
