@@ -351,35 +351,39 @@ const S = { user:null, profile:null, matches:[], joined:new Set(), secrets:{}, f
 /* ---------- helpers ---------- */
 function isRunningAsApp(){
   try{
+    // old versions saved a permanent flag that could hide the button for normal browser visitors
+    try{ localStorage.removeItem('sg_in_app'); }catch(e){}
+
+    // 1) Explicit marker: put  ?app=1  on the Start URL in your APK builder
     const qs = new URLSearchParams(window.location.search);
-    if(qs.get('app') === '1' || window.location.hash === '#app') {
-      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
+    if(qs.get('app') === '1' || window.location.hash === '#app'){
+      try{ sessionStorage.setItem('sg_in_app', '1'); }catch(e){}
       return true;
     }
-    try{
-      if(localStorage.getItem('sg_in_app') === '1') return true;
-    }catch(e){}
-    if(window.navigator && window.navigator.standalone === true) {
-      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
-      return true;
-    }
-    if(document.referrer && document.referrer.startsWith('android-app://')) {
-      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
-      return true;
-    }
+    try{ if(sessionStorage.getItem('sg_in_app') === '1') return true; }catch(e){}
+
+    // 2) Installed PWA / TWA / iOS home-screen app
+    if(window.navigator && window.navigator.standalone === true) return true;
+    if(document.referrer && document.referrer.startsWith('android-app://')) return true;
     if(window.matchMedia){
       if(window.matchMedia('(display-mode: standalone)').matches ||
          window.matchMedia('(display-mode: fullscreen)').matches ||
-         window.matchMedia('(display-mode: minimal-ui)').matches) {
-        try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
-        return true;
-      }
+         window.matchMedia('(display-mode: minimal-ui)').matches) return true;
     }
+
+    // 3) Android WebView (what APK builders use)
     const ua = navigator.userAgent || '';
-    if(/wv|Android.*Version\/[\d.]+.*Chrome\/[\d.]+ Mobile/i.test(ua)) {
-      try{ localStorage.setItem('sg_in_app', '1'); }catch(e){}
-      return true;
-    }
+    if(/; wv\)/i.test(ua)) return true;
+    try{
+      const brands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
+      if(brands.some(b => /webview/i.test(b.brand))) return true;
+    }catch(e){}
+    // older WebViews: "Version/x.x Chrome/x Mobile" without a real browser name
+    if(/Android/i.test(ua) && /Version\/[\d.]+/.test(ua) && /Chrome\/[\d.]+/.test(ua) &&
+       !/SamsungBrowser|MiuiBrowser|OPR\/|OPT\/|EdgA|Firefox|Silk|UCBrowser|Brave|DuckDuckGo|Vivaldi/i.test(ua)) return true;
+
+    // 4) Package name header leaks into some builders' UA
+    if(/com\.app\.sgbattle/i.test(ua)) return true;
   }catch(e){}
   return false;
 }
