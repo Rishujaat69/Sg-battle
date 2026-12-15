@@ -298,7 +298,7 @@ const LEAVE_CUTOFF_MIN = 15; // players can leave (and get a refund) until this 
 const DEFAULT_RULES = [
   'You must be 18 or older to play. You are responsible for following the laws where you live.',
   'Entry fees are taken from your wallet when you join a match.',
-  'You can leave a match and get your coins back until ' + LEAVE_CUTOFF_MIN + ' minutes before it starts. After that the entry fee is not refundable.',
+  'Once you join a match, the entry fee is not refundable.',
   'If a match is cancelled by the host, every player is refunded in full.',
   'Room ID and password are only for players who joined. Never share them.',
   'Play fair. No hacks, cheats, teaming with opponents, or using more than one account.',
@@ -732,7 +732,7 @@ function matchCard(m){
   if(joined){
     const ns=S.slotsBy[m.id]||1;
     const canLeave=!started && m.startTime && m.startTime.toMillis && (m.startTime.toMillis()-Date.now() > LEAVE_CUTOFF_MIN*60000);
-    action=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ok">You're in · ${ns>1?ns+' slots':'slot'} booked</span>${canLeave?`<button class="tag bad" data-leave="${m.id}">Leave &amp; refund</button>`:''}</div>`;
+    action=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ok">You're in · ${ns>1?ns+' slots':'slot'} booked</span></div>`;
   }
   else if(started) action=`<span class="tag bad">${({live:'Match is live',completed:'Match finished',cancelled:'Match cancelled'})[m.status]||'Registration closed'}</span>`;
   else if(full) action=`<span class="tag bad">Match full</span>`;
