@@ -167,7 +167,7 @@ nav.tabs button.on{color:var(--flame);border-top-color:var(--flame)}
 .arow .t{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .arow .t b{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:700;line-height:1.15}
 .arow small{color:var(--mute);display:block;font-size:13px;margin-top:2px}
-.arow .acts{display:flex;gap:6px;margin-top:8px}
+.arow .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .arow .acts button{font-size:15px;padding:4px 14px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .in{color-scheme:dark}
@@ -202,6 +202,8 @@ html.is-installed-app .auth-corner-btn.on{background:var(--flame);color:var(--bt
 html.is-installed-app .auth-form-panel{order:4}
 /* Google sign-in (website only: Google blocks sign-in inside WebView apps) */
 html.is-installed-app .google-only{display:none!important}
+.linkbtn{background:none;border:0;color:var(--mute);text-decoration:underline;font:inherit;font-size:14px;padding:14px 0;cursor:pointer}
+html.is-installed-app .linkbtn{order:5;align-self:center}
 .or-line{display:flex;align-items:center;gap:12px;margin:16px 0 12px;color:var(--mute);font-size:13px;text-transform:uppercase;letter-spacing:.08em}
 .or-line::before,.or-line::after{content:"";flex:1;height:1px;background:currentColor;opacity:.3}
 .google-btn{display:flex;align-items:center;justify-content:center;gap:10px}
@@ -243,6 +245,7 @@ html.is-installed-app .google-only{display:none!important}
         <p class="hint" style="margin-top:8px;text-align:center">New here? We'll ask for your in-game name after you pick your Google account.</p>
       </div>
     </div>
+    <button type="button" class="linkbtn" id="authRules">Rules &amp; terms</button>
   </section>
 
   <!-- MAIN -->
@@ -258,6 +261,7 @@ html.is-installed-app .google-only{display:none!important}
     <nav class="tabs" id="nav">
       <button data-tab="matches" class="on">Matches</button>
       <button data-tab="mine">My matches</button>
+      <button data-tab="top">Top</button>
       <button data-tab="wallet">Wallet</button>
       <button data-tab="admin" id="adminTab" hidden>Admin</button>
     </nav>
@@ -290,6 +294,20 @@ const APK_DOWNLOAD_URL = "https://github.com/Rishujaat69/Sg-battle/releases/late
 const MODES = ['Solo','Duo','Squad'];
 // how many slots one player may book in a single match (change the numbers if you want more)
 const MAX_SLOTS_PER_BOOKING = { Solo:1, Duo:2, Squad:4 };
+const LEAVE_CUTOFF_MIN = 15; // players can leave (and get a refund) until this many minutes before start. Keep in sync with the Firestore rules.
+const DEFAULT_RULES = [
+  'You must be 18 or older to play. You are responsible for following the laws where you live.',
+  'Entry fees are taken from your wallet when you join a match.',
+  'You can leave a match and get your coins back until ' + LEAVE_CUTOFF_MIN + ' minutes before it starts. After that the entry fee is not refundable.',
+  'If a match is cancelled by the host, every player is refunded in full.',
+  'Room ID and password are only for players who joined. Never share them.',
+  'Play fair. No hacks, cheats, teaming with opponents, or using more than one account.',
+  'Results are decided by the host using the in-game result and screenshots. The host decision is final.',
+  'Winnings are added to your wallet after the match is marked finished.',
+  'Deposits are checked by hand using your UTR number. Wrong or fake UTRs are rejected.',
+  'Withdrawals are checked before they are paid and need the minimum amount shown in your Wallet.',
+  'Accounts that break these rules can be suspended.'
+].join('\n');
 const GAME_MODES = ['Clash Squad','Lone Wolf'];
 const ADMIN_GAME_MODES = ['Clash Squad','Lone Wolf','Battle Royale'];
 const MATCH_TYPES = {
@@ -363,7 +381,9 @@ const DEFAULT_APP_CONFIG = {
   showTeamModeBadgeOnCard: true,
   showPrizePoolOnCard: true,
   showPerKillOnCard: true,
-  showSlotsBarOnCard: true
+  showSlotsBarOnCard: true,
+  supportUrl: '',
+  rulesText: ''
 };
 /* ================================================== */
 
@@ -373,7 +393,7 @@ const FV = firebase.firestore.FieldValue, TS = firebase.firestore.Timestamp;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const S = { user:null, profile:null, matches:[], joined:new Set(), slotsBy:{}, secrets:{}, filter:'All', gameFilter:'All', typeFilter:'All', tab:'matches',
+const S = { user:null, profile:null, matches:[], joined:new Set(), slotsBy:{}, secrets:{}, leaders:[], lbSort:'earned', lbLoading:false, lbErr:'', users:[], usersLoaded:false, usersQ:'', filter:'All', gameFilter:'All', typeFilter:'All', tab:'matches',
             txns:[], deposits:[], withdrawals:[], pending:[], pendingWithdrawals:[], appConfig:structuredClone(DEFAULT_APP_CONFIG), unsub:[] };
 
 /* ---------- helpers ---------- */
@@ -520,6 +540,8 @@ $('#aGo').onclick = async () => {
 };
 ['aEmail','aPass'].forEach(id=>$('#'+id).addEventListener('keydown',e=>{if(e.key==='Enter')$('#aGo').click();}));
 
+$('#authRules').onclick=()=>openRules();
+
 /* ---------- Google sign-in ---------- */
 $('#aGoogle').onclick = async () => {
   const btn=$('#aGoogle'), err=$('#aErr'); err.textContent=''; btn.disabled=true;
@@ -660,7 +682,7 @@ function syncAdmin(){
 /* ---------- Nav ---------- */
 $('#nav').onclick=e=>{
   const b=e.target.closest('button'); if(!b) return;
-  S.tab=b.dataset.tab; render();
+  S.tab=b.dataset.tab; if(S.tab==='top'){ loadLeaders(); return; } render();
 };
 $('#chip').onclick=()=>openWallet();
 
@@ -671,8 +693,10 @@ function render(){
   syncAdmin();
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));
   const v=$('#view');
+  if(S.profile?.banned){ v.innerHTML=bannedView(); return; }
   if(S.tab==='matches') v.innerHTML=matchesView(false);
   else if(S.tab==='mine') v.innerHTML=matchesView(true);
+  else if(S.tab==='top') v.innerHTML=topView();
   else if(S.tab==='wallet') v.innerHTML=walletView();
   else if(S.tab==='admin') v.innerHTML=adminView();
 }
@@ -705,7 +729,11 @@ function matchCard(m){
     room=`<div class="room locked">Room ID and password unlock after you join.</div>`;
   }
   let action;
-  if(joined){ const ns=S.slotsBy[m.id]||1; action=`<span class="tag ok">You're in · ${ns>1?ns+' slots':'slot'} booked</span>`; }
+  if(joined){
+    const ns=S.slotsBy[m.id]||1;
+    const canLeave=!started && m.startTime && m.startTime.toMillis && (m.startTime.toMillis()-Date.now() > LEAVE_CUTOFF_MIN*60000);
+    action=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tag ok">You're in · ${ns>1?ns+' slots':'slot'} booked</span>${canLeave?`<button class="tag bad" data-leave="${m.id}">Leave &amp; refund</button>`:''}</div>`;
+  }
   else if(started) action=`<span class="tag bad">${({live:'Match is live',completed:'Match finished',cancelled:'Match cancelled'})[m.status]||'Registration closed'}</span>`;
   else if(full) action=`<span class="tag bad">Match full</span>`;
   else action=`<button class="btn" data-join="${m.id}">Join for ${m.entryFee||0} coins</button>`;
@@ -785,6 +813,7 @@ function accountSection(){
         <a class="btn ghost sm" href="${esc(APK_DOWNLOAD_URL)}" download style="text-decoration:none;border:1px solid var(--line)">Download APK</a>
       </div>`
     : '';
+  const helpRow = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn ghost sm" data-act="rules" style="border:1px solid var(--line)">Rules &amp; terms</button>${supportBtn()}</div>`;
   return `<div class="acct-box">
     <div class="acct-hd">
       <div>
@@ -792,7 +821,7 @@ function accountSection(){
         <small>${ign}${email}</small>
       </div>
       <button class="btn danger sm" data-act="signout">Sign out</button>
-    </div>${apkHtml}
+    </div>${helpRow}${apkHtml}
   </div>`;
 }
 
@@ -833,7 +862,7 @@ function adminView(){
       <small>${modeLine} · ${fmtTime(m.startTime)}</small>
       <small>Entry ${m.entryFee||0} · ${rewardInfo} · ${m.joinedCount||0}/${m.maxSlots||0} joined</small></div>
       <span class="tag ${st==='upcoming'?'ok':st==='live'?'k':st==='cancelled'?'bad':'m'}">${esc(STATUSES[st]||st)}</span></div>
-      <div class="acts"><button class="tag ok" data-players="${m.id}">Players (${m.joinedCount||0})</button><button class="tag k" data-edit="${m.id}">Edit</button><button class="tag bad" data-del="${m.id}">Delete</button></div></div>`;
+      <div class="acts"><button class="tag ok" data-players="${m.id}">Players (${m.joinedCount||0})</button><button class="tag ok" data-results="${m.id}">${m.resultsPaid?'Results ✓':'Results'}</button>${(st==='upcoming'||st==='live')&&!m.resultsPaid?`<button class="tag bad" data-cancel="${m.id}">Cancel</button>`:''}<button class="tag k" data-edit="${m.id}">Edit</button><button class="tag bad" data-del="${m.id}">Delete</button></div></div>`;
   }).join('');
   return `<h2 class="h-title cond">Admin</h2>
     <div class="sec-hd"><h3 class="cond">Matches (${S.matches.length})</h3><button class="btn sm" data-act="newMatch">+ New match</button></div>
@@ -843,6 +872,7 @@ function adminView(){
     ${wrows||'<div class="empty" style="padding:20px">No withdrawal requests.</div>'}
     <h3 class="cond" style="font-size:20px;margin-top:20px">Pending deposits (${S.pending.length})</h3>
     ${rows||'<div class="empty" style="padding:20px">Nothing to review.</div>'}
+    ${adminPlayersPanel()}
     ${adminVisibilityPanel()}
     ${accountSection()}`;
 }
@@ -876,6 +906,8 @@ function adminVisibilityPanel(){
     ${chk('cfgAllowCustomDep','Allow custom deposit amount in Add coins',c.allowCustomDeposit!==false)}
     <label class="f" style="margin-top:8px"><b>Withdraw presets (comma-separated)</b><input class="in" id="cfgWdPresets" value="${esc((c.withdrawPresets||[50,100,200,500]).join(', '))}"></label>
     ${chk('cfgAllowCustomWd','Allow custom withdrawal amount',c.allowCustomWithdraw!==false)}
+    <label class="f" style="margin-top:8px"><b>Help &amp; support link (WhatsApp / Telegram, starts with https://)</b><input class="in" id="cfgSupport" type="url" placeholder="https://wa.me/91XXXXXXXXXX" value="${esc(c.supportUrl||'')}"></label>
+    <label class="f"><b>Rules &amp; terms text (one rule per line, leave empty for the default)</b><textarea class="in" id="cfgRules" rows="6" placeholder="Leave empty to use the default rules">${esc(c.rulesText||'')}</textarea></label>
     <div class="err" id="cfgErr" role="alert"></div>
     <button class="btn" id="cfgSave" style="margin-top:6px">Save user settings</button>
   </fieldset>`;
@@ -895,6 +927,8 @@ document.addEventListener('click', async e => {
   if(!Number.isInteger(minWd)||minWd<1){err.textContent='Min withdrawal must be at least 1.';return;}
   if(!depPresets.length){err.textContent='Enter at least one valid Add coins preset.';return;}
   if(!wdPresets.length){err.textContent='Enter at least one valid Withdraw preset.';return;}
+  const supportUrl = $('#cfgSupport').value.trim();
+  if(supportUrl && !/^https?:\/\//i.test(supportUrl)){err.textContent='Support link must start with https://';return;}
   const visibleGameModes = GAME_MODES.filter(gm=>$('#cfgMode_'+gm.replace(/\s+/g,'_'))?.checked);
   const payload = {
     themeKey: $('#cfgTheme').value,
@@ -911,6 +945,8 @@ document.addEventListener('click', async e => {
     allowCustomDeposit: $('#cfgAllowCustomDep').checked,
     withdrawPresets: wdPresets,
     allowCustomWithdraw: $('#cfgAllowCustomWd').checked,
+    supportUrl,
+    rulesText: $('#cfgRules').value.trim(),
     updatedAt: FV.serverTimestamp()
   };
   btn.disabled = true; btn.textContent = 'Saving…';
@@ -928,7 +964,7 @@ document.addEventListener('click', async e => {
 
 /* ---------- Click delegation ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-filter],[data-gamefilter],[data-typefilter],[data-join],[data-act],[data-approve],[data-reject],[data-wapprove],[data-wreject],[data-edit],[data-del],[data-players]'); if(!t) return;
+  const t=e.target.closest('[data-filter],[data-gamefilter],[data-typefilter],[data-join],[data-act],[data-approve],[data-reject],[data-wapprove],[data-wreject],[data-edit],[data-del],[data-players],[data-leave],[data-results],[data-cancel],[data-lb],[data-ban],[data-unban]'); if(!t) return;
   if(t.dataset.filter){S.filter=t.dataset.filter;render();}
   else if(t.dataset.gamefilter){S.gameFilter=t.dataset.gamefilter;render();}
   else if(t.dataset.typefilter){S.typeFilter=t.dataset.typefilter;render();}
@@ -938,6 +974,14 @@ document.addEventListener('click',e=>{
   else if(t.dataset.act==='signout') openSignOutModal();
   else if(t.dataset.act==='seed') seedMatches();
   else if(t.dataset.act==='newMatch') openMatchForm(null);
+  else if(t.dataset.act==='rules') openRules();
+  else if(t.dataset.act==='loadUsers') loadUsers();
+  else if(t.dataset.leave) leaveMatch(t.dataset.leave);
+  else if(t.dataset.results) openResults(t.dataset.results);
+  else if(t.dataset.cancel) openCancel(t.dataset.cancel);
+  else if(t.dataset.lb){ S.lbSort=t.dataset.lb; loadLeaders(); }
+  else if(t.dataset.ban) setBan(t.dataset.ban,true);
+  else if(t.dataset.unban) setBan(t.dataset.unban,false);
   else if(t.dataset.players) openPlayers(t.dataset.players);
   else if(t.dataset.edit) openMatchForm(t.dataset.edit);
   else if(t.dataset.del) openDeleteMatch(t.dataset.del);
@@ -949,6 +993,7 @@ document.addEventListener('click',e=>{
 
 /* ---------- Join match (atomic, 1 or more slots) ---------- */
 function joinMatch(matchId,btn){
+  if(S.profile?.banned){ toast('Your account is suspended.'); return; }
   const m=S.matches.find(x=>x.id===matchId); if(!m) return;
   const left=Math.max(0,(m.maxSlots||0)-(m.joinedCount||0));
   const cap=Math.min(MAX_SLOTS_PER_BOOKING[m.mode||'Solo']||1, left);
@@ -961,6 +1006,7 @@ function joinMatch(matchId,btn){
 }
 
 async function bookSlots(m,igns){
+  if(S.profile?.banned){ toast('Your account is suspended.'); return false; }
   const n=igns.length, uid=S.user.uid, matchId=m.id;
   const userRef=db.doc('users/'+uid), matchRef=db.doc('matches/'+matchId),
         joinRef=db.doc(`users/${uid}/joined/${matchId}`), partRef=db.doc(`matches/${matchId}/participants/${uid}`),
@@ -1075,9 +1121,259 @@ async function openPlayers(matchId){
   }
 }
 
+/* ================= Leave match (refund) ================= */
+async function leaveMatch(matchId){
+  const m=S.matches.find(x=>x.id===matchId); if(!m) return;
+  const ns=S.slotsBy[matchId]||1, back=(m.entryFee||0)*ns;
+  if(!confirm(`Leave "${m.title||'this match'}"? ${back} coins will go back to your wallet.`)) return;
+  const uid=S.user.uid;
+  const userRef=db.doc('users/'+uid), matchRef=db.doc('matches/'+matchId),
+        joinRef=db.doc(`users/${uid}/joined/${matchId}`), partRef=db.doc(`matches/${matchId}/participants/${uid}`),
+        txRef=db.collection(`users/${uid}/transactions`).doc();
+  try{
+    await db.runTransaction(async tx=>{
+      const [u,mt,p]=await Promise.all([tx.get(userRef),tx.get(matchRef),tx.get(partRef)]);
+      if(!mt.exists||!p.exists) throw new Error('You are not in this match.');
+      const md=mt.data(), pd=p.data();
+      if((md.status||'upcoming')!=='upcoming') throw new Error('The match has already started.');
+      const startMs=md.startTime&&md.startTime.toMillis?md.startTime.toMillis():0;
+      if(startMs-Date.now()<LEAVE_CUTOFF_MIN*60000) throw new Error(`You can only leave until ${LEAVE_CUTOFF_MIN} minutes before the start.`);
+      const slots=pd.slots||1, paid=isNum(pd.paid)?pd.paid:(md.entryFee||0)*slots;
+      tx.delete(partRef); tx.delete(joinRef);
+      tx.update(matchRef,{joinedCount:Math.max(0,(md.joinedCount||0)-slots)});
+      tx.update(userRef,{wallet:((u.data()||{}).wallet||0)+paid, refundMatch:matchId});
+      tx.set(txRef,{type:'refund',amount:paid,note:'Left: '+(md.title||'match'),matchId,createdAt:FV.serverTimestamp()});
+    });
+    delete S.secrets[matchId];
+    toast('You left the match. Coins refunded.');
+  }catch(e){
+    toast(e.code==='permission-denied' ? 'Could not leave. Make sure the new Firestore rules are published.' : (e.message||'Could not leave. Try again.'));
+  }
+}
+
+/* ================= Admin: cancel match (refund everyone) ================= */
+function openCancel(id){
+  const m=S.matches.find(x=>x.id===id); if(!m) return;
+  const n=m.joinedCount||0;
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Cancel match">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Cancel match?</h3>
+    <p style="color:var(--mute)"><b style="color:var(--ink)">${esc(m.title||'Custom room')}</b> · ${fmtTime(m.startTime)}<br>
+      The match is marked Cancelled and ${n} booking${n===1?'':'s'} ${n===1?'is':'are'} refunded in full to the players' wallets.</p>
+    <div class="err" id="xErr" role="alert"></div>
+    <button class="btn danger" id="xGo">Cancel &amp; refund everyone</button>
+    <button class="btn ghost" id="xNo" style="margin-top:10px">Keep it</button></div></div>`;
+  $('#mx').onclick=$('#xNo').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  $('#xGo').onclick=()=>cancelMatch(m);
+}
+async function cancelMatch(m){
+  const btn=$('#xGo'), err=$('#xErr'); err.textContent=''; btn.disabled=true; btn.textContent='Refunding…';
+  try{
+    const ref=db.doc('matches/'+m.id);
+    const fresh=await ref.get(); const fd=fresh.data()||{};
+    if(fd.status==='cancelled') throw new Error('This match is already cancelled.');
+    if(fd.resultsPaid) throw new Error('Prizes were already paid for this match.');
+    const ps=await ref.collection('participants').get();
+    if(ps.size>150) throw new Error('Too many players to refund at once. Ask for help.');
+    const b=db.batch(); let n=0;
+    ps.docs.forEach(d=>{
+      const pd=d.data(); if(pd.refunded) return;
+      const amt=isNum(pd.paid)?pd.paid:(m.entryFee||0)*(pd.slots||1);
+      if(amt>0){
+        b.update(db.doc('users/'+d.id),{wallet:FV.increment(amt)});
+        b.set(db.collection(`users/${d.id}/transactions`).doc(),{type:'refund',amount:amt,note:'Refund: '+(m.title||'match')+' cancelled',matchId:m.id,createdAt:FV.serverTimestamp()});
+        n++;
+      }
+      b.update(d.ref,{refunded:true});
+    });
+    b.update(ref,{status:'cancelled',cancelledAt:FV.serverTimestamp()});
+    await b.commit();
+    closeModal(); toast(n?`Match cancelled. ${n} player${n===1?'':'s'} refunded.`:'Match cancelled.');
+  }catch(e){
+    err.textContent=e.code==='permission-denied'?'Not allowed. Publish the new Firestore rules first.':(e.message||'Could not cancel.');
+    btn.disabled=false; btn.textContent='Cancel & refund everyone';
+  }
+}
+
+/* ================= Admin: results & automatic prizes ================= */
+async function openResults(id){
+  const m=S.matches.find(x=>x.id===id); if(!m) return;
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Results">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Results &amp; prizes</h3>
+    <p style="color:var(--mute)">${esc(m.title||'Match')}</p>
+    <div id="rBody" style="margin-top:10px;max-height:62vh;overflow:auto"><div class="empty" style="padding:20px">Loading…</div></div>
+    <div id="rFoot"></div>
+  </div></div>`;
+  $('#mx').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+  let docs;
+  try{ docs=(await db.collection(`matches/${id}/participants`).orderBy('joinedAt').get()).docs; }
+  catch(e){ $('#rBody').innerHTML=`<div class="empty" style="padding:20px">${esc(e.message||'Could not load players.')}</div>`; return; }
+  if(!docs.length){ $('#rBody').innerHTML='<div class="empty" style="padding:20px">No one joined this match.</div>'; return; }
+  const paidAlready=!!m.resultsPaid || m.status==='cancelled';
+  const rate=(showMatchTypeFor(m) && matchTypeOf(m)==='per_kill') ? perKillOf(m) : 0, pool=prizeOf(m);
+  const dis=paidAlready?'disabled':'';
+  $('#rBody').innerHTML=(paidAlready
+      ? `<p class="hint" style="margin-bottom:8px">${m.status==='cancelled'?'This match was cancelled.':'Prizes were already paid out for this match.'}</p>`
+      : `<p class="hint" style="margin-bottom:8px">Prize fills in as kills × ₹${rate} per kill${pool?` + ${pool} if Booyah`:''}. Change it if you split the prize.</p>`)
+    + docs.map((d,i)=>{
+      const p=d.data(), igns=Array.isArray(p.igns)&&p.igns.length?p.igns:[p.ign||'—'];
+      return `<div class="arow" data-row="${i}" style="display:block"><b style="font-family:'Barlow Condensed',sans-serif;font-size:20px">${esc(igns.join(', '))}</b>
+        <small>booked by ${esc(p.name||'')}${(p.slots||1)>1?' · '+p.slots+' slots':''}</small>
+        <div class="grid2" style="margin-top:8px">
+          <label class="f"><b>Kills</b><input class="in rKills" type="number" min="0" inputmode="numeric" value="${p.kills||0}" ${dis}></label>
+          <label class="f"><b>Prize (coins)</b><input class="in rPrize" type="number" min="0" inputmode="numeric" value="${p.prize||0}" ${dis}></label>
+        </div>
+        <label class="chk"><input type="checkbox" class="rWin" ${p.booyah?'checked':''} ${dis}><span>Booyah (won the match)</span></label></div>`;
+    }).join('');
+  const total=()=>[...document.querySelectorAll('.rPrize')].reduce((a,el)=>a+(parseInt(el.value,10)||0),0);
+  if(paidAlready){ $('#rFoot').innerHTML=''; return; }
+  $('#rFoot').innerHTML=`<div class="row" style="border-bottom:0"><span>Total to pay</span><b id="rTotal">0 coins</b></div>
+    <div class="err" id="rErr" role="alert"></div>
+    <button class="btn" id="rGo">Pay prizes &amp; finish match</button>`;
+  const upd=()=>{ $('#rTotal').textContent=total()+' coins'; };
+  const onEdit=e=>{
+    const row=e.target.closest('[data-row]'); if(!row) return;
+    const pz=row.querySelector('.rPrize');
+    if(e.target.classList.contains('rPrize')) pz.dataset.manual='1';
+    else if(!pz.dataset.manual) pz.value=(parseInt(row.querySelector('.rKills').value,10)||0)*rate+(row.querySelector('.rWin').checked?pool:0);
+    upd();
+  };
+  $('#rBody').addEventListener('input',onEdit);
+  upd();
+  $('#rGo').onclick=async()=>{
+    const err=$('#rErr'); err.textContent='';
+    const rows=docs.map((d,i)=>{
+      const row=document.querySelector(`[data-row="${i}"]`), p=d.data();
+      const igns=Array.isArray(p.igns)&&p.igns.length?p.igns:[p.ign||''];
+      return {uid:d.id,ref:d.ref,name:p.name||'',ign:igns[0]||'',
+        kills:Math.max(0,parseInt(row.querySelector('.rKills').value,10)||0),
+        prize:Math.max(0,parseInt(row.querySelector('.rPrize').value,10)||0),
+        booyah:row.querySelector('.rWin').checked};
+    });
+    if(rows.length>120){ err.textContent='Too many players to pay in one go. Ask for help.'; return; }
+    const sum=rows.reduce((a,r)=>a+r.prize,0);
+    if(!confirm(`Pay ${sum} coins in total and finish "${m.title||'this match'}"? This can't be undone.`)) return;
+    const btn=$('#rGo'); btn.disabled=true; btn.textContent='Paying…';
+    try{
+      const mref=db.doc('matches/'+id);
+      const fresh=(await mref.get()).data()||{};
+      if(fresh.resultsPaid) throw new Error('Prizes were already paid for this match.');
+      if(fresh.status==='cancelled') throw new Error('This match is cancelled.');
+      const b=db.batch();
+      rows.forEach(r=>{
+        b.update(r.ref,{kills:r.kills,booyah:r.booyah,prize:r.prize,paidOut:true});
+        if(r.prize>0){
+          b.update(db.doc('users/'+r.uid),{wallet:FV.increment(r.prize)});
+          b.set(db.collection(`users/${r.uid}/transactions`).doc(),{type:'win',amount:r.prize,note:'Winnings: '+(m.title||'match'),matchId:id,createdAt:FV.serverTimestamp()});
+        }
+        b.set(db.doc('leaderboard/'+r.uid),{uid:r.uid,name:r.name,ign:r.ign,played:FV.increment(1),kills:FV.increment(r.kills),wins:FV.increment(r.booyah?1:0),earned:FV.increment(r.prize),updatedAt:FV.serverTimestamp()},{merge:true});
+      });
+      b.update(mref,{status:'completed',resultsPaid:true,resultsAt:FV.serverTimestamp(),prizePaid:sum});
+      await b.commit();
+      closeModal(); toast(`Done. ${sum} coins paid out.`);
+    }catch(e){
+      err.textContent=e.code==='permission-denied'?'Not allowed. Publish the new Firestore rules first.':(e.message||'Could not pay out.');
+      btn.disabled=false; btn.textContent='Pay prizes & finish match';
+    }
+  };
+}
+
+/* ================= Leaderboard ================= */
+async function loadLeaders(){
+  S.lbLoading=true; S.lbErr=''; render();
+  try{
+    const snap=await db.collection('leaderboard').orderBy(S.lbSort,'desc').limit(30).get();
+    S.leaders=snap.docs.map(d=>({id:d.id,...d.data()})).filter(x=>(x[S.lbSort]||0)>0);
+  }catch(e){
+    S.leaders=[]; S.lbErr=e.code==='permission-denied'?'The leaderboard is not switched on yet.':(e.message||'Could not load the leaderboard.');
+  }
+  S.lbLoading=false; render();
+}
+function topView(){
+  const tabs=[['earned','Earnings'],['kills','Kills'],['wins','Booyahs']];
+  const chips=`<div class="chips">${tabs.map(([k,l])=>`<button class="chip ${S.lbSort===k?'on':''}" data-lb="${k}">${l}</button>`).join('')}</div>`;
+  let body;
+  if(S.lbLoading) body='<div class="empty" style="padding:20px">Loading…</div>';
+  else if(S.lbErr) body=`<div class="empty" style="padding:20px">${esc(S.lbErr)}</div>`;
+  else if(!S.leaders.length) body='<div class="empty" style="padding:20px"><b>No rankings yet</b>Play a match and finish on top.</div>';
+  else body=S.leaders.map((p,i)=>{
+    const val=S.lbSort==='earned'?(p.earned||0):S.lbSort==='kills'?(p.kills||0):(p.wins||0);
+    const me=S.user&&p.id===S.user.uid;
+    return `<div class="row"><div><b>${i+1}. ${esc(p.ign||p.name||'Player')}${me?' (you)':''}</b><small>${p.played||0} matches · ${p.kills||0} kills · ${p.wins||0} booyahs</small></div><div class="amt plus">${val}</div></div>`;
+  }).join('');
+  return `<h2 class="h-title cond">Top players</h2>${chips}${body}`;
+}
+
+/* ================= Admin: players & bans ================= */
+function adminPlayersPanel(){
+  return `<fieldset class="fs" style="margin-top:24px;padding-top:14px"><legend>Players &amp; bans</legend>
+    <button class="btn ghost" data-act="loadUsers" style="border:1px solid var(--line)">${S.usersLoaded?'Reload players':'Load players'}</button>
+    <input class="in" id="usrQ" placeholder="Search name, in-game name or email" value="${esc(S.usersQ)}" style="margin-top:10px">
+    <div id="usrList">${usersListHtml()}</div>
+  </fieldset>`;
+}
+function usersListHtml(){
+  if(!S.usersLoaded) return '<p class="hint" style="margin-top:8px">Tap "Load players" to see your newest 200 players.</p>';
+  const q=(S.usersQ||'').trim().toLowerCase();
+  let list=S.users.filter(u=>!q||[u.name,u.ign,u.email].some(v=>String(v||'').toLowerCase().includes(q)));
+  const total=list.length; list=list.slice(0,50);
+  if(!list.length) return '<div class="empty" style="padding:16px">No players found.</div>';
+  return list.map(u=>`<div class="row"><div><b>${esc(u.name||'Player')}</b>${u.banned?' <span class="tag bad">Banned</span>':''}
+    <small>IGN ${esc(u.ign||'—')} · ${esc(u.email||'')} · ${u.wallet||0} coins</small></div>
+    ${(u.isAdmin||(S.user&&u.id===S.user.uid))?'':`<button class="tag ${u.banned?'ok':'bad'}" data-${u.banned?'unban':'ban'}="${u.id}">${u.banned?'Unban':'Ban'}</button>`}</div>`).join('')
+    +(total>50?`<p class="hint" style="margin-top:8px">Showing 50 of ${total}. Type in the search box to narrow it down.</p>`:'');
+}
+async function loadUsers(){
+  try{
+    const snap=await db.collection('users').orderBy('createdAt','desc').limit(200).get();
+    S.users=snap.docs.map(d=>({id:d.id,...d.data()})); S.usersLoaded=true; render();
+  }catch(e){ toast(e.code==='permission-denied'?'Not allowed to list players.':(e.message||'Could not load players.')); }
+}
+async function setBan(uid,ban){
+  const u=S.users.find(x=>x.id===uid); if(!u) return;
+  const who=u.name||u.email||'this player';
+  if(!confirm(ban?`Ban ${who}? They won't be able to join matches, add coins or withdraw.`:`Unban ${who}?`)) return;
+  try{
+    await db.doc('users/'+uid).update({banned:ban});
+    u.banned=ban; const box=$('#usrList'); if(box) box.innerHTML=usersListHtml();
+    toast(ban?'Player banned.':'Player unbanned.');
+  }catch(e){ toast(e.code==='permission-denied'?'Not allowed. Publish the new Firestore rules first.':(e.message||'Could not update.')); }
+}
+document.addEventListener('input',e=>{
+  if(e.target&&e.target.id==='usrQ'){ S.usersQ=e.target.value; const box=$('#usrList'); if(box) box.innerHTML=usersListHtml(); }
+});
+
+/* ================= Support, rules, banned screen ================= */
+function safeUrl(u){ return /^https?:\/\//i.test(u||'') ? u : ''; }
+function supportBtn(){
+  const u=safeUrl(cfg().supportUrl); if(!u) return '';
+  return `<a class="btn ghost sm" href="${esc(u)}" target="_blank" rel="noopener" style="text-decoration:none;border:1px solid var(--line)">Help &amp; support</a>`;
+}
+function openRules(){
+  const text=(cfg().rulesText||'').trim()||DEFAULT_RULES;
+  const items=text.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  $('#modalRoot').innerHTML=`<div class="modal" id="mdl"><div class="sheet" role="dialog" aria-modal="true" aria-label="Rules and terms">
+    <button class="x" id="mx" aria-label="Close">×</button>
+    <h3 class="cond">Rules &amp; terms</h3>
+    <div style="max-height:60vh;overflow:auto;margin-top:10px">${items.map((t,i)=>`<p style="margin-bottom:10px"><b>${i+1}.</b> ${esc(t)}</p>`).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${supportBtn()}<button class="btn ghost sm" id="rulesClose" style="border:1px solid var(--line)">Close</button></div>
+  </div></div>`;
+  $('#mx').onclick=$('#rulesClose').onclick=closeModal;
+  $('#mdl').onclick=e=>{ if(e.target.id==='mdl') closeModal(); };
+}
+function bannedView(){
+  return `<div class="empty"><b>Your account is suspended</b>
+    <p style="margin:8px 0 14px">You can't join matches, add coins or withdraw right now. If you think this is a mistake, contact support.</p>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${supportBtn()}<button class="btn danger sm" data-act="signout">Sign out</button></div></div>`;
+}
+
 /* ---------- Wallet / Deposit modal ---------- */
 function closeModal(){ $('#modalRoot').innerHTML=''; }
 function openWallet(suggest){
+  if(S.profile?.banned){ toast('Your account is suspended.'); return; }
   const c = cfg();
   const minD = curMinDeposit();
   const amts = Array.isArray(c.depositPresets) && c.depositPresets.length ? c.depositPresets : [20,50,100,200,500,1000];
@@ -1140,6 +1436,7 @@ async function submitDeposit(){
   }
 }
 function openWithdraw(){
+  if(S.profile?.banned){ toast('Your account is suspended.'); return; }
   const c = cfg();
   const minW = curMinWithdrawal();
   const curBal=bal();
@@ -1378,7 +1675,7 @@ async function deleteMatch(m,refund){
     if(refund){
       const ps=await ref.collection('participants').get();
       ps.docs.forEach(p=>{
-        const amt=isNum(p.data().paid)?p.data().paid:(m.entryFee||0); if(amt<=0) return;
+        if(p.data().refunded) return; const amt=isNum(p.data().paid)?p.data().paid:(m.entryFee||0)*(p.data().slots||1); if(amt<=0) return;
         ops.push(b=>b.update(db.doc('users/'+p.id),{wallet:FV.increment(amt)}));
         ops.push(b=>b.set(db.collection(`users/${p.id}/transactions`).doc(),
           {type:'refund',amount:amt,note:'Refund: '+(m.title||'match')+' removed',matchId:m.id,createdAt:FV.serverTimestamp()}));
@@ -1436,32 +1733,71 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin()  { return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true; }
+    function isBanned() { return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == true; }
+
+    // A player may only GET coins back by leaving a match they booked
+    // (their participant doc must be deleted in the same write).
+    function refundOk(uid) {
+      let mid = request.resource.data.refundMatch;
+      let part = /databases/$(database)/documents/matches/$(mid)/participants/$(uid);
+      let m = get(/databases/$(database)/documents/matches/$(mid)).data;
+      return mid is string
+        && exists(part) && !existsAfter(part)
+        && m.status == 'upcoming'
+        && m.startTime > request.time + duration.value(15, 'm')
+        && request.resource.data.wallet <= resource.data.wallet + get(part).data.get('paid', m.entryFee);
+    }
+    // Booking: a new participant doc appears and joinedCount rises by its slots
+    function joinOk(mid) {
+      let part = /databases/$(database)/documents/matches/$(mid)/participants/$(request.auth.uid);
+      return !isBanned() && !exists(part) && existsAfter(part)
+        && request.resource.data.joinedCount == resource.data.joinedCount + getAfter(part).data.slots;
+    }
+    // Leaving: the participant doc is deleted and joinedCount drops by its slots
+    function leaveOk(mid) {
+      let part = /databases/$(database)/documents/matches/$(mid)/participants/$(request.auth.uid);
+      return exists(part) && !existsAfter(part)
+        && resource.data.startTime > request.time + duration.value(15, 'm')
+        && request.resource.data.joinedCount == resource.data.joinedCount - get(part).data.get('slots', 1);
+    }
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      // new accounts start at 0 coins and can't self-promote
-      allow create: if request.auth.uid == uid && request.resource.data.wallet == 0 && request.resource.data.isAdmin == false;
-      // wallet may only go DOWN from the client (joining a match); admins may credit
-      allow update: if request.auth.uid == uid
+      // new accounts start at 0 coins, can't self-promote and can't start banned
+      allow create: if request.auth.uid == uid && request.resource.data.wallet == 0
+                    && request.resource.data.isAdmin == false
+                    && request.resource.data.get('banned', false) == false;
+      // wallet may only go DOWN from the client (joining), or UP by a verified refund (leaving); admins may do anything
+      allow update: if isAdmin() || (request.auth.uid == uid
                     && request.resource.data.isAdmin == resource.data.isAdmin
-                    && request.resource.data.wallet <= resource.data.wallet
+                    && request.resource.data.get('banned', false) == resource.data.get('banned', false)
                     && request.resource.data.wallet >= 0
-                    || isAdmin();
-      match /joined/{mid}        { allow read: if request.auth.uid == uid; allow create: if request.auth.uid == uid; }
+                    && (request.resource.data.wallet <= resource.data.wallet || refundOk(uid)));
+      match /joined/{mid}        { allow read: if request.auth.uid == uid; allow create: if request.auth.uid == uid; allow delete: if request.auth.uid == uid || isAdmin(); }
       match /transactions/{tid}  { allow read: if request.auth.uid == uid; allow create: if request.auth.uid == uid || isAdmin(); }
     }
 
     match /matches/{mid} {
       allow read: if signedIn();
       allow create, delete: if isAdmin();
-      // players may only raise joinedCount (by 1 to 4 slots) and nothing else
+      // players may only change joinedCount (booking or leaving) and nothing else
       allow update: if isAdmin() || (signedIn()
         && resource.data.status == 'upcoming'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedCount'])
-        && request.resource.data.joinedCount > resource.data.joinedCount
-        && request.resource.data.joinedCount <= resource.data.joinedCount + 4
-        && request.resource.data.joinedCount <= resource.data.maxSlots);
-      match /participants/{uid} { allow read: if signedIn(); allow create: if request.auth.uid == uid; }
+        && request.resource.data.joinedCount >= 0
+        && request.resource.data.joinedCount <= resource.data.maxSlots
+        && (joinOk(mid) || leaveOk(mid)));
+      match /participants/{puid} {
+        allow read: if signedIn();
+        allow create: if request.auth.uid == puid && !isBanned()
+          && request.resource.data.uid == puid
+          && request.resource.data.slots is int && request.resource.data.slots >= 1 && request.resource.data.slots <= 4
+          && request.resource.data.paid == get(/databases/$(database)/documents/matches/$(mid)).data.entryFee * request.resource.data.slots
+          && getAfter(/databases/$(database)/documents/users/$(puid)).data.wallet
+             == get(/databases/$(database)/documents/users/$(puid)).data.wallet - request.resource.data.paid;
+        allow update: if isAdmin();   // results, prizes, refunds
+        allow delete: if request.auth.uid == puid || isAdmin();
+      }
       // Room ID + password: only readable by players who booked a slot
       match /secret/{doc} {
         allow read: if isAdmin() || exists(/databases/$(database)/documents/matches/$(mid)/participants/$(request.auth.uid));
@@ -1469,9 +1805,15 @@ service cloud.firestore {
       }
     }
 
+    // public leaderboard (written only by admins when prizes are paid)
+    match /leaderboard/{uid} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
     match /deposits/{utr} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+      allow create: if signedIn() && !isBanned() && request.resource.data.uid == request.auth.uid
                     && request.resource.data.status == 'pending' && request.resource.data.amount >= 10;
       allow update: if isAdmin();
     }
@@ -1483,7 +1825,7 @@ service cloud.firestore {
 
     match /withdrawals/{wid} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+      allow create: if signedIn() && !isBanned() && request.resource.data.uid == request.auth.uid
                     && request.resource.data.status == 'pending' && request.resource.data.amount >= 1;
       allow update: if isAdmin();
     }
