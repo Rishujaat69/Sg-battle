@@ -6,6 +6,7 @@ on:
     paths:
       - 'app.html'
       - 'google-services.json'
+      - 'icon.png'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -20,6 +21,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - uses: actions/setup-java@v4
         with:
@@ -72,6 +77,25 @@ jobs:
           npm install
           npx cap add android
           cp ../google-services.json android/app/google-services.json
+          # app icon: if icon.png (square, 1024x1024 is best) is in the repo, use it
+          if [ -f ../icon.png ]; then
+            python3 -m pip install pillow
+            cp ../icon.png icon.png
+            mkdir -p assets
+            python3 - <<'PY'
+          from PIL import Image
+          im = Image.open('icon.png').convert('RGBA').resize((1024, 1024), Image.LANCZOS)
+          bg = im.getpixel((6, 6))
+          bg = (bg[0], bg[1], bg[2], 255)
+          im.convert('RGB').save('assets/icon-only.png')
+          im.save('assets/icon-foreground.png')
+          Image.new('RGBA', (1024, 1024), bg).save('assets/icon-background.png')
+          PY
+            npm install @capacitor/assets
+            npx capacitor-assets generate --android
+          else
+            echo "No icon.png found, using the default icon"
+          fi
           # version goes up on every build so new APKs install over old ones
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
           sed -i "s/minifyEnabled true/minifyEnabled false/" android/app/build.gradle
