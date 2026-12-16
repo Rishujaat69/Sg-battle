@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "813910485023",
+    "project_id": "battle-master-67a3d",
+    "storage_bucket": "battle-master-67a3d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:813910485023:android:b51455d50cba8104068d2a",
+        "android_client_info": {
+          "package_name": "com.sgbattle.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "813910485023-a0kil1nlo4coltmuk0eog8q66ivpneh9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.sgbattle.app",
+            "certificate_hash": "2ec304b8ba7019cb145e44c8abe693bdc78c496a"
+          }
+        },
+        {
+          "client_id": "813910485023-qkvm17tkn0cj76sk6eoq6ad48tr3q9rg.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3xIBKRt2-RdIq8RCAEbUf5KD6PuUH5n8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "813910485023-qkvm17tkn0cj76sk6eoq6ad48tr3q9rg.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
