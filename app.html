@@ -1424,17 +1424,42 @@ function adminNotifyPanel(){
     <button class="btn" data-act="sendPromo">Send to all players</button>
   </fieldset>`;
 }
+/* ================= Real push notifications (Android app only) ================= */
+const PUSH_WORKER_URL = 'https://sg-battle-push.rishueditz4u.workers.dev/send';
+
+async function sendPushNotification({ topic, title, body }){
+  const user = auth && auth.currentUser;
+  if(!user) return;
+  const idToken = await user.getIdToken();
+  const res = await fetch(PUSH_WORKER_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + idToken
+    },
+    body: JSON.stringify({ topic, title, body })
+  });
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok || data.ok === false){
+    throw new Error(data.error || `Push failed (${res.status})`);
+  }
+  return data;
+}
 async function sendPromo(){
   const title=(S.pnTitle||'').trim(), body=(S.pnBody||'').trim();
   if(!title||!body){ toast('Enter a title and a message.'); return; }
   if(!confirm('Send this announcement to all players?')) return;
   try{
     await db.collection('notifications').add({kind:'promo',title,body,createdAt:FV.serverTimestamp()});
-    S.pnTitle=''; S.pnBody=''; render(); toast('Announcement sent.');
+    S.pnTitle=''; S.pnBody=''; render();
+    try{
+      await sendPushNotification({topic:'all',title,body});
+      toast('Announcement & push sent.');
+    }catch(pe){
+      toast('In-app sent, push failed: '+(pe.message||pe));
+    }
   }catch(e){ toast(e.code==='permission-denied'?'Not allowed. Publish the new Firestore rules first.':(e.message||'Could not send.')); }
 }
-
-/* ================= Real push notifications (Android app only) ================= */
 async function saveFcmToken(token){
   if(!token||!S.user) return;
   try{ await db.doc('users/'+S.user.uid).update({fcmToken:token}); }catch(e){}
@@ -1766,10 +1791,22 @@ async function saveMatch(m){
     const b=db.batch();
     m ? b.update(ref,data) : b.set(ref,data);
     b.set(ref.collection('secret').doc('room'),{roomId,password});
-    if(m && roomId && (roomId!==S.prevRoom || password!==S.prevPass)){
+    const roomChanged = !!roomId && (!m || roomId!==S.prevRoom || password!==S.prevPass);
+    if(roomChanged){
       b.set(db.collection('notifications').doc(),{kind:'room',matchId:ref.id,title:'Room ID & password ready',body:`${title}: open "My matches" to see the room details.`,createdAt:FV.serverTimestamp()});
     }
     await b.commit();
+    if(roomChanged){
+      try{
+        await sendPushNotification({
+          topic:'match_'+ref.id,
+          title:'Room ID & password ready',
+          body:`${title}: open "My matches" to see the room details.`
+        });
+      }catch(pe){
+        toast('Room saved, push failed: '+(pe.message||pe));
+      }
+    }
     closeModal(); toast(m?'Match updated.':'Match created.');
   }catch(e){
     err.textContent = e.code==='permission-denied' ? 'Your account is not allowed to change matches.' : (e.message||'Could not save. Try again.');
